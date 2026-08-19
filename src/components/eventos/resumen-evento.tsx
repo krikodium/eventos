@@ -47,15 +47,19 @@ export function CabeceraFinanciera({
                   style={{ width: `${Math.max(avance && avance > 0 ? 3 : 0, avance ?? 0)}%` }}
                 />
               </div>
-              <p className="mt-2 text-xs text-neutral-500">
-                {avance?.toFixed(0)}% de {money(presupuesto)}
+              <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs">
+                <span className="text-neutral-500">
+                  {avance?.toFixed(0)}% de {money(presupuesto)}
+                </span>
                 {porCobrar > 0 && (
-                  <>
-                    {" · resta "}
-                    <strong className="font-semibold text-amber-700">{money(porCobrar)}</strong>
-                  </>
+                  <span className="text-neutral-500">
+                    resta{" "}
+                    <strong className="font-semibold tabular-nums text-amber-700">
+                      {money(porCobrar)}
+                    </strong>
+                  </span>
                 )}
-              </p>
+              </div>
             </>
           )}
         </div>

@@ -33,6 +33,11 @@ type Ingreso = {
 type Props = {
   evento: Evento;
   ingresos: Ingreso[];
+  /**
+   * Muestra el bloque destacado de cobrado/saldo. Se apaga cuando la página ya
+   * lo muestra arriba, para no repetir el mismo número dos veces en pantalla.
+   */
+  mostrarResumen?: boolean;
 };
 
 function Row({
@@ -69,7 +74,7 @@ function CardHeader({ eyebrow, title, subtitle }: { eyebrow: string; title: stri
   );
 }
 
-export function DetallesEstadoPagos({ evento, ingresos }: Props) {
+function construir({ evento, ingresos, mostrarResumen = true }: Props) {
   // El desglose sigue el orden real de cobro: seña, anticipo y luego los pagos
   // numerados. El total suma TODOS los ingresos, sin depender del tipo: antes,
   // un tipo no contemplado quedaba fuera del total cobrado.
@@ -92,9 +97,7 @@ export function DetallesEstadoPagos({ evento, ingresos }: Props) {
   const provinciaLocalidad = [evento.provincia, evento.localidad].filter(Boolean).join(" / ");
   const money = (v: number) => `$${v.toLocaleString("es-AR")}`;
 
-  return (
-    <div className="grid gap-4 md:grid-cols-2 md:items-start sm:gap-6">
-      {/* DETALLES DEL EVENTO */}
+  const ficha = (
       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
         <CardHeader eyebrow="Ficha" title="Detalles del evento" />
         <dl className="divide-y divide-neutral-100">
@@ -113,12 +116,14 @@ export function DetallesEstadoPagos({ evento, ingresos }: Props) {
           <Row label="Viáticos armado" value={evento.viaticosArmado != null ? money(evento.viaticosArmado) : null} isMoneda />
         </dl>
       </div>
+  );
 
-      {/* ESTADO DE PAGOS */}
+  const estadoPagos = (
       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
         <CardHeader eyebrow="Cobros a clientes" title="Estado de pagos" />
 
-        {/* Resumen destacado */}
+        {/* Resumen destacado: solo si la página no lo muestra arriba. */}
+        {mostrarResumen && (
         <div className="border-b border-neutral-100 bg-gradient-to-br from-white to-neutral-50 px-5 py-4">
           <div className="flex items-end justify-between gap-4">
             <div>
@@ -145,6 +150,7 @@ export function DetallesEstadoPagos({ evento, ingresos }: Props) {
             </span>
           </div>
         </div>
+        )}
 
         {/* Desglose de cobros */}
         <dl className="divide-y divide-neutral-100">
@@ -158,6 +164,17 @@ export function DetallesEstadoPagos({ evento, ingresos }: Props) {
           {ingresos.length === 0 && <Row label="Cobros" value={null} />}
         </dl>
       </div>
-    </div>
   );
+
+  return { ficha, estadoPagos };
+}
+
+/** Ficha de datos del evento. */
+export function FichaEvento(props: Props) {
+  return construir(props).ficha;
+}
+
+/** Desglose de cobros del cliente. */
+export function EstadoDePagos(props: Props) {
+  return construir(props).estadoPagos;
 }

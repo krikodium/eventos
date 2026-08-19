@@ -10,7 +10,7 @@ import { CargaRapida, type TipoMov } from "@/components/eventos/carga-rapida";
 import { SeccionesNav, type ItemSeccion, type SeccionId } from "@/components/eventos/secciones-nav";
 import { CabeceraFinanciera, PresupuestosDelEvento } from "@/components/eventos/resumen-evento";
 import { ResumenGastosEvento } from "@/components/eventos/resumen-gastos-evento";
-import { DetallesEstadoPagos } from "@/components/eventos/detalles-estado-pagos";
+import { FichaEvento, EstadoDePagos } from "@/components/eventos/detalles-estado-pagos";
 import { DetallesEventoBasico } from "@/components/eventos/detalles-evento-basico";
 import { totalMovimientosProveedor, esMovimientoPago } from "@/lib/pagos-proveedor-utils";
 import {
@@ -205,10 +205,10 @@ export default async function EventoPage({
               />
             )}
 
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
-              <div className="space-y-6">
-                {permisos.eventoVerDetallePresupuestoCobros ? (
-                  <DetallesEstadoPagos
+            {/* Ficha a la izquierda; a la derecha, lo accionable: cobros y presupuestos. */}
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start">
+              {permisos.eventoVerDetallePresupuestoCobros ? (
+                <FichaEvento
                     evento={{
                       ...fichaEvento,
                       presupuestoTotal: evento.presupuestoTotal,
@@ -218,13 +218,29 @@ export default async function EventoPage({
                       viaticosArmado: evento.viaticosArmado,
                     }}
                     ingresos={evento.ingresos}
-                  />
-                ) : (
-                  <DetallesEventoBasico evento={fichaEvento} />
-                )}
-              </div>
+                    mostrarResumen={!permisos.eventoVerResumenTarjetas}
+                />
+              ) : (
+                <DetallesEventoBasico evento={fichaEvento} />
+              )}
 
-              <PresupuestosDelEvento presupuestos={presupuestos} eventoId={evento.id} />
+              <div className="space-y-6">
+                {permisos.eventoVerDetallePresupuestoCobros && (
+                  <EstadoDePagos
+                    evento={{
+                      ...fichaEvento,
+                      presupuestoTotal: evento.presupuestoTotal,
+                      presupuestoNro: evento.presupuestoNro,
+                      formaPagoAcordada: evento.formaPagoAcordada,
+                      honorariosHC: evento.honorariosHC,
+                      viaticosArmado: evento.viaticosArmado,
+                    }}
+                    ingresos={evento.ingresos}
+                    mostrarResumen={!permisos.eventoVerResumenTarjetas}
+                  />
+                )}
+                <PresupuestosDelEvento presupuestos={presupuestos} eventoId={evento.id} />
+              </div>
             </div>
 
             {permisos.eventoVerGraficoGastos && (
