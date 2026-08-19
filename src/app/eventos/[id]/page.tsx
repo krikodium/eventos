@@ -257,7 +257,6 @@ export default async function EventoPage({
             permisos={permisos}
             compromisosResumen={compromisosResumen}
             isAdmin={isAdmin}
-            nombreUsuario={session.user.name ?? session.user.email ?? ""}
             seccion={activa}
           />
         )}

@@ -75,12 +75,11 @@ type Props = {
   permisos: EventosPermisos;
   compromisosResumen: CompromisoResumen[];
   isAdmin: boolean;
-  nombreUsuario: string;
   /** Sección activa, decidida por la URL en la página. */
   seccion: "cobros" | "pagos" | "utileros" | "caja";
 };
 
-export function EventoDetalle({ evento, permisos, compromisosResumen, isAdmin, nombreUsuario, seccion }: Props) {
+export function EventoDetalle({ evento, permisos, compromisosResumen, isAdmin, seccion }: Props) {
   const router = useRouter();
 
   const verPagos =
@@ -239,10 +238,8 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, isAdmin, n
           <div>
             {permisos.cajaChicaVer && (
               <CajaChicaForm
-                eventoId={evento.id}
                 tipoCambioUsd={evento.tipoCambioUsd}
                 movimientos={evento.cajaChica ?? []}
-                nombreUsuario={nombreUsuario}
                 esAdmin={isAdmin}
               />
             )}

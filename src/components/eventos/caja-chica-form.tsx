@@ -1,12 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { Select } from "@/components/ui/select";
+import { useMemo } from "react";
 import {
-  CAJA_SENTIDO_EGRESO,
-  CAJA_SENTIDO_INGRESO,
   cajaSentidoEsEgreso,
   montoCajaEnArs,
   saldoCajaChicaEnArs,
@@ -14,12 +9,6 @@ import {
   sumaIngresosCajaChicaEnArs,
 } from "@/lib/caja-chica-pesos";
 
-const METODO_OPTIONS = [
-  { value: "EFECTIVO_ARS", label: "Efectivo ARS" },
-  { value: "TRANSF_ARS", label: "Transf. ARS" },
-  { value: "EFECTIVO_USD", label: "Efectivo USD" },
-  { value: "TRANSF_USD", label: "Transf. USD" },
-];
 
 const METODOS_PAGO: Record<string, string> = {
   EFECTIVO_USD: "Efectivo USD",
@@ -39,10 +28,8 @@ type Movimiento = {
 };
 
 type Props = {
-  eventoId: string;
   tipoCambioUsd: number | null | undefined;
   movimientos: Movimiento[];
-  nombreUsuario: string;
   esAdmin: boolean;
 };
 
@@ -50,18 +37,7 @@ function fmtArs(n: number) {
   return `$${n.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;
 }
 
-export function CajaChicaForm({ eventoId, tipoCambioUsd, movimientos, nombreUsuario, esAdmin }: Props) {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [form, setForm] = useState({
-    monto: "",
-    metodoPago: "EFECTIVO_ARS",
-    sentido: CAJA_SENTIDO_EGRESO,
-    empleadaEncargada: nombreUsuario.trim() || "",
-    concepto: "",
-  });
-
+export function CajaChicaForm({ tipoCambioUsd, movimientos, esAdmin }: Props) {
   const ingresosArs = useMemo(
     () => sumaIngresosCajaChicaEnArs(movimientos, tipoCambioUsd),
     [movimientos, tipoCambioUsd]
@@ -77,50 +53,6 @@ export function CajaChicaForm({ eventoId, tipoCambioUsd, movimientos, nombreUsua
 
   const faltaTc = ingresosArs === "FALTA_TC" || egresosArs === "FALTA_TC" || saldoArs === "FALTA_TC";
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.monto || !form.empleadaEncargada.trim()) return;
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch("/api/caja-chica", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          eventoId,
-          monto: parseFloat(form.monto),
-          metodoPago: form.metodoPago,
-          sentido: form.sentido,
-          empleadaEncargada: form.empleadaEncargada.trim(),
-          concepto: form.concepto.trim() || null,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(typeof data.error === "string" ? data.error : "Error al guardar");
-      }
-      setForm({
-        monto: "",
-        metodoPago: "EFECTIVO_ARS",
-        sentido: CAJA_SENTIDO_EGRESO,
-        empleadaEncargada: nombreUsuario.trim() || "",
-        concepto: "",
-      });
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al guardar");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const inputOperativo =
-    "w-full px-3 py-2.5 rounded-lg bg-white border border-neutral-200 text-neutral-900 text-sm placeholder:text-neutral-400 focus:ring-2 focus:ring-neutral-200 focus:border-neutral-300";
-  const labelOperativo = "block text-xs font-medium text-neutral-600 mb-1.5";
-
-  const inputAdmin =
-    "w-full px-3 py-2 rounded-lg bg-white border border-neutral-200 text-neutral-900 text-sm placeholder:text-neutral-400 focus:ring-2 focus:ring-neutral-200 focus:border-neutral-300 transition-colors";
-  const labelAdmin = "block text-xs font-medium text-neutral-600 mb-1.5";
 
   const alertaTcOperativo = faltaTc && (
     <p className="mt-4 text-amber-800 text-sm rounded-lg bg-amber-50 border border-amber-200/80 px-3 py-2.5">
@@ -160,106 +92,6 @@ export function CajaChicaForm({ eventoId, tipoCambioUsd, movimientos, nombreUsua
     </div>
   );
 
-  const formularioCampos = (variant: "admin" | "operativo") => {
-    const isAdm = variant === "admin";
-    const inputC = isAdm ? inputAdmin : inputOperativo;
-    const labelC = isAdm ? labelAdmin : labelOperativo;
-    return (
-      <>
-        <div className="w-full sm:w-auto">
-          <label className={labelC}>Movimiento</label>
-          <div className="inline-flex gap-1 rounded-xl bg-neutral-100 p-1">
-            <button
-              type="button"
-              onClick={() => setForm({ ...form, sentido: CAJA_SENTIDO_INGRESO })}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition-all ${
-                form.sentido === CAJA_SENTIDO_INGRESO ? "bg-white text-emerald-700 shadow-sm" : "text-neutral-500 hover:text-neutral-800"
-              }`}
-            >
-              Ingreso
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm({ ...form, sentido: CAJA_SENTIDO_EGRESO })}
-              className={`rounded-lg px-4 py-2 text-sm font-medium transition-all ${
-                form.sentido === CAJA_SENTIDO_EGRESO ? "bg-white text-rose-700 shadow-sm" : "text-neutral-500 hover:text-neutral-800"
-              }`}
-            >
-              Egreso
-            </button>
-          </div>
-        </div>
-        <div className="w-full sm:w-auto sm:min-w-[100px]">
-          <label className={labelC}>Monto</label>
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            value={form.monto}
-            onChange={(e) => setForm({ ...form, monto: e.target.value })}
-            required
-            placeholder="0"
-            className={inputC}
-          />
-        </div>
-        <div className={isAdm ? "w-full sm:w-44" : "w-full sm:w-44"}>
-          <label className={labelC}>Método</label>
-          {isAdm ? (
-            <Select
-              value={form.metodoPago}
-              onChange={(v) => setForm({ ...form, metodoPago: v })}
-              options={METODO_OPTIONS}
-            />
-          ) : (
-            <select
-              value={form.metodoPago}
-              onChange={(e) => setForm({ ...form, metodoPago: e.target.value })}
-              className={inputC}
-            >
-              {METODO_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value} className="bg-white text-neutral-900">
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        <div className="flex-1 min-w-[180px]">
-          <label className={labelC}>Registró</label>
-          <input
-            type="text"
-            value={form.empleadaEncargada}
-            onChange={(e) => setForm({ ...form, empleadaEncargada: e.target.value })}
-            required
-            placeholder="Nombre"
-            className={inputC}
-          />
-        </div>
-        <div className="flex-1 min-w-[160px]">
-          <label className={labelC}>Concepto (opcional)</label>
-          <input
-            type="text"
-            value={form.concepto}
-            onChange={(e) => setForm({ ...form, concepto: e.target.value })}
-            placeholder="Ej: compra, reposición…"
-            className={inputC}
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className={
-            isAdm
-              ? "px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-lg font-medium text-sm shadow-sm transition-colors disabled:opacity-50 flex items-center gap-2 justify-center xl:shrink-0 min-w-[150px]"
-              : "px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-lg font-medium text-sm shadow-sm transition-colors disabled:opacity-50 flex items-center gap-2 justify-center lg:shrink-0"
-          }
-        >
-          {loading ? <LoadingSpinner className="h-4 w-4" /> : null}
-          {loading ? "Guardando…" : "Registrar movimiento"}
-        </button>
-      </>
-    );
-  };
 
   return (
     <div className="space-y-6">
@@ -278,21 +110,11 @@ export function CajaChicaForm({ eventoId, tipoCambioUsd, movimientos, nombreUsua
             {statsGrid}
 
             <div className="mt-8 pt-6 border-t border-neutral-100">
-              <p className="text-neutral-500 text-[11px] font-semibold uppercase tracking-wider mb-4">
-                Nuevo movimiento
+              <p className="text-[13px] text-neutral-600">
+                Los movimientos se cargan desde <strong className="font-semibold text-neutral-900">Registrar
+                movimiento</strong>, arriba, o desde <strong className="font-semibold text-neutral-900">Caja
+                chica</strong> en el menú si estás en el celular.
               </p>
-              <form
-                onSubmit={handleSubmit}
-                className="flex flex-col xl:flex-row flex-wrap gap-4 xl:items-end"
-              >
-                {formularioCampos("admin")}
-              </form>
-              {error && <p className="text-rose-600 text-sm mt-3">{error}</p>}
-              {form.metodoPago.endsWith("_USD") && (!tipoCambioUsd || tipoCambioUsd <= 0) && (
-                <p className="text-amber-700 text-sm mt-3 rounded-lg bg-amber-50 border border-amber-100 px-3 py-2">
-                  Para USD cargá el tipo de cambio del evento (bloque superior).
-                </p>
-              )}
             </div>
           </div>
         </div>
@@ -312,16 +134,11 @@ export function CajaChicaForm({ eventoId, tipoCambioUsd, movimientos, nombreUsua
           </div>
 
           <div className="px-6 pb-6 pt-5">
-            <p className="text-neutral-500 text-xs font-semibold uppercase tracking-wider mb-3">Nuevo movimiento</p>
-            <form onSubmit={handleSubmit} className="flex flex-col lg:flex-row flex-wrap gap-4 lg:items-end">
-              {formularioCampos("operativo")}
-            </form>
-            {error && <p className="text-rose-600 text-sm mt-3">{error}</p>}
-            {form.metodoPago.endsWith("_USD") && (!tipoCambioUsd || tipoCambioUsd <= 0) && (
-              <p className="text-amber-700 text-sm mt-3 rounded-lg bg-amber-50 border border-amber-100 px-3 py-2">
-                Para USD hace falta el tipo de cambio del evento (lo carga un administrador arriba).
-              </p>
-            )}
+            <p className="text-[13px] text-neutral-600">
+              Los movimientos se cargan desde <strong className="font-semibold text-neutral-900">Registrar
+              movimiento</strong>, arriba, o desde <strong className="font-semibold text-neutral-900">Caja
+              chica</strong> en el menú si estás en el celular.
+            </p>
           </div>
         </div>
       )}
