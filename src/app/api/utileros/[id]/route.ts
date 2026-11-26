@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 
 export async function PATCH(
   req: Request,
@@ -24,12 +25,22 @@ export async function PATCH(
     } = body;
 
     const data: Record<string, unknown> = {};
-    if (nombre != null) data.nombre = nombre;
-    if (tarifaPorDia != null) data.tarifaPorDia = parseFloat(tarifaPorDia);
-    if (tarifaArmado !== undefined) data.tarifaArmado = tarifaArmado === null || tarifaArmado === "" ? null : parseFloat(tarifaArmado);
-    if (tarifaDesarmeEvento !== undefined) data.tarifaDesarmeEvento = tarifaDesarmeEvento === null || tarifaDesarmeEvento === "" ? null : parseFloat(tarifaDesarmeEvento);
-    if (tarifaDesarmeDepo !== undefined) data.tarifaDesarmeDepo = tarifaDesarmeDepo === null || tarifaDesarmeDepo === "" ? null : parseFloat(tarifaDesarmeDepo);
-    if (tarifaGuardia !== undefined) data.tarifaGuardia = tarifaGuardia === null || tarifaGuardia === "" ? null : parseFloat(tarifaGuardia);
+    if (nombre != null) {
+      const limpio = typeof nombre === "string" ? nombre.trim() : "";
+      if (!limpio) return NextResponse.json({ error: "El nombre no puede quedar vacío" }, { status: 400 });
+      data.nombre = limpio;
+    }
+    if (tarifaPorDia != null) {
+      const v = parseMontoNoNegativo(tarifaPorDia);
+      if (v === null) return NextResponse.json({ error: "Tarifa por día inválida" }, { status: 400 });
+      data.tarifaPorDia = v;
+    }
+    const opcionales = { tarifaArmado, tarifaDesarmeEvento, tarifaDesarmeDepo, tarifaGuardia };
+    for (const [campo, valor] of Object.entries(opcionales)) {
+      const r = parseMontoOpcional(valor);
+      if (!r.ok) return NextResponse.json({ error: "Alguna tarifa no es un monto válido" }, { status: 400 });
+      if (r.valor !== undefined) data[campo] = r.valor;
+    }
 
     if (Object.keys(data).length === 0) {
       return NextResponse.json({ error: "No hay campos para actualizar" }, { status: 400 });

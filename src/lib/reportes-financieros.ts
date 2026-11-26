@@ -4,13 +4,14 @@ export type FilaMonedaReporte = {
   eventoId: string;
   monto: number;
   metodoPago: string;
+  tipoCambio?: number | null;
   evento: { tipoCambioUsd: number | null; nombre: string };
 };
 
 export function convertirFilasMonedaReporte<T extends FilaMonedaReporte>(filas: T[]) {
   return filas.map((fila) => {
     const conversion = sumarMovimientosEnArs(
-      [{ monto: fila.monto, metodoPago: fila.metodoPago }],
+      [{ monto: fila.monto, metodoPago: fila.metodoPago, tipoCambio: fila.tipoCambio }],
       fila.evento.tipoCambioUsd
     );
     return {

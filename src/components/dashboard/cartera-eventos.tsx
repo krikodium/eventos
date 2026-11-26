@@ -42,7 +42,7 @@ function BarraAvance({ avance }: { avance: number | null }) {
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
       <div
         className={`h-full rounded-full transition-[width] duration-500 ease-out ${
-          completo ? "bg-emerald-500" : avance > 0 ? "bg-neutral-800" : "bg-neutral-300"
+          completo ? "bg-emerald-500" : avance > 0 ? "bg-accent-600" : "bg-neutral-300"
         }`}
         style={{ width: `${Math.max(avance > 0 ? 3 : 0, avance)}%` }}
       />
@@ -65,7 +65,7 @@ function Chip({
       onClick={onClick}
       className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
         activo
-          ? "bg-neutral-900 text-white shadow-sm"
+          ? "bg-accent-600 text-white shadow-sm"
           : "text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
       }`}
     >
@@ -372,13 +372,13 @@ export function CarteraEventos({ eventos }: { eventos: EventoCartera[] }) {
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar evento, cliente u organizadora"
             aria-label="Buscar en la cartera"
-            className="h-10 min-w-[220px] flex-1 rounded-xl border border-neutral-200 bg-white px-3.5 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-4 focus:ring-neutral-900/10"
+            className="h-10 min-w-[220px] flex-1 rounded-xl border border-neutral-200 bg-white px-3.5 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-accent-600 focus:ring-4 focus:ring-accent-600/10"
           />
           <select
             value={orden}
             onChange={(e) => setOrden(e.target.value as Orden)}
             aria-label="Ordenar por"
-            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none transition focus:border-neutral-400 focus:ring-4 focus:ring-neutral-900/10"
+            className="h-10 rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none transition focus:border-accent-600 focus:ring-4 focus:ring-accent-600/10"
           >
             <option value="fecha">Más recientes</option>
             <option value="porCobrar">Mayor saldo por cobrar</option>

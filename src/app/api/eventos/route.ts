@@ -1,21 +1,16 @@
 import { auth } from "@/lib/auth";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { validarEvento } from "@/lib/eventos-validacion";
 
-export async function GET(req: NextRequest) {
+/** Listado liviano: sin montos. La información monetaria vive en Finanzas. */
+export async function GET() {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { searchParams } = new URL(req.url);
-  const conUtileros = searchParams.get("conUtileros") === "1";
-
   const eventos = await prisma.evento.findMany({
     orderBy: { fecha: "desc" },
-    include: conUtileros
-      ? {
-          diasUtileros: { include: { utilero: true } },
-        }
-      : undefined,
+    select: { id: true, nombre: true, cliente: true, fecha: true, estado: true, tipo: true },
   });
   return NextResponse.json(eventos);
 }
@@ -26,28 +21,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
   try {
-    const body = await req.json();
-    const { nombre, fecha, fechaFin, tipo, cliente, estado, descripcion } = body;
-    if (!nombre || !fecha || !tipo || !cliente) {
-      return NextResponse.json(
-        { error: "Faltan campos requeridos: nombre, fecha, tipo, cliente" },
-        { status: 400 }
-      );
-    }
+    const body = await req.json().catch(() => ({}));
+    const v = validarEvento(body, { parcial: false });
+    if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+    const { nombre, fecha, tipo, cliente, ...resto } = v.datos;
     const evento = await prisma.evento.create({
-      data: {
-        nombre,
-        fecha: new Date(fecha),
-        fechaFin: fechaFin ? new Date(fechaFin) : null,
-        tipo,
-        cliente,
-        estado: estado ?? "BORRADOR",
-        descripcion: descripcion || null,
-      },
+      data: { nombre: nombre!, fecha: fecha!, tipo: tipo!, cliente: cliente!, ...resto },
     });
     return NextResponse.json(evento);
   } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al crear evento" }, { status: 500 });
+    console.error("POST evento:", err);
+    return NextResponse.json({ error: "No se pudo crear el evento" }, { status: 500 });
   }
 }

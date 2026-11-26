@@ -15,7 +15,12 @@ type EventoBaseCartera = {
   tipoCambioUsd: number | null;
 };
 
-type MovimientoCartera = { eventoId: string; monto: number; metodoPago: string | null };
+type MovimientoCartera = {
+  eventoId: string;
+  monto: number;
+  metodoPago: string | null;
+  tipoCambio?: number | null;
+};
 type CostoUtileroCartera = { eventoId: string; total: number };
 type MovimientoCajaCartera = MovimientoCartera & { sentido: string | null };
 
@@ -108,18 +113,22 @@ export function restarImportesArsSeguro(minuendo: number, sustraendo: number): n
   );
 }
 
+const tcUsable = (tc: number | null | undefined): tc is number =>
+  typeof tc === "number" && Number.isFinite(tc) && tc > 0;
+
 /**
- * Convierte cada movimiento a centavos ARS antes de sumar. Un movimiento USD
- * sin cotización queda fuera del total y se informa para invalidar derivados.
+ * Convierte cada movimiento a centavos ARS antes de sumar.
+ *
+ * Cada movimiento USD usa SU tipo de cambio (el del día en que se pagó); si
+ * no lo tiene, el TC de respaldo del evento. Sin ninguno de los dos queda
+ * fuera del total y se informa para invalidar derivados.
  */
 export function sumarMovimientosEnArs(
-  movimientos: Array<{ monto: number; metodoPago: string | null | undefined }>,
+  movimientos: Array<{ monto: number; metodoPago: string | null | undefined; tipoCambio?: number | null }>,
   tipoCambioUsd: number | null | undefined
 ): { totalArs: number; movimientosUsdSinTipoCambio: number } {
   let totalCentavos = 0;
   let movimientosUsdSinTipoCambio = 0;
-  const tcValido =
-    typeof tipoCambioUsd === "number" && Number.isFinite(tipoCambioUsd) && tipoCambioUsd > 0;
 
   for (const movimiento of movimientos) {
     if (!metodoPagoValido(movimiento.metodoPago)) {
@@ -129,15 +138,28 @@ export function sumarMovimientosEnArs(
       throw new Error("Monto inválido en un movimiento de cartera");
     }
     const esUsd = movimiento.metodoPago.endsWith("_USD");
-    if (esUsd && !tcValido) {
+    const tc = tcUsable(movimiento.tipoCambio) ? movimiento.tipoCambio : tipoCambioUsd;
+    if (esUsd && !tcUsable(tc)) {
       movimientosUsdSinTipoCambio++;
       continue;
     }
-    const montoArs = esUsd ? movimiento.monto * (tipoCambioUsd as number) : movimiento.monto;
+    const montoArs = esUsd ? movimiento.monto * (tc as number) : movimiento.monto;
     totalCentavos = sumarCentavosSeguro(totalCentavos, centavosArs(montoArs));
   }
 
   return { totalArs: arsDesdeCentavos(totalCentavos), movimientosUsdSinTipoCambio };
+}
+
+/**
+ * Un solo movimiento en ARS, con la misma regla de TC que la suma.
+ * null = USD sin tipo de cambio (no se puede expresar en pesos).
+ */
+export function montoMovimientoEnArs(
+  movimiento: { monto: number; metodoPago: string | null | undefined; tipoCambio?: number | null },
+  tipoCambioUsd: number | null | undefined
+): number | null {
+  const r = sumarMovimientosEnArs([movimiento], tipoCambioUsd);
+  return r.movimientosUsdSinTipoCambio > 0 ? null : r.totalArs;
 }
 
 /** Arma la lectura en memoria; queda separada del acceso a BD para poder verificarla. */
@@ -242,14 +264,16 @@ async function cargarDatosCarteraDesdePrisma(): Promise<DatosCartera> {
         tipoCambioUsd: true,
       },
     }),
-    prisma.ingreso.findMany({ select: { eventoId: true, monto: true, metodoPago: true } }),
+    prisma.ingreso.findMany({
+      select: { eventoId: true, monto: true, metodoPago: true, tipoCambio: true },
+    }),
     prisma.pagoProveedor.findMany({
       where: { rol: ROL_MOVIMIENTO },
-      select: { eventoId: true, monto: true, metodoPago: true },
+      select: { eventoId: true, monto: true, metodoPago: true, tipoCambio: true },
     }),
     prisma.diaUtilero.groupBy({ by: ["eventoId"], _sum: { monto: true } }),
     prisma.cajaChicaEvento.findMany({
-      select: { eventoId: true, monto: true, metodoPago: true, sentido: true },
+      select: { eventoId: true, monto: true, metodoPago: true, sentido: true, tipoCambio: true },
     }),
   ]);
 

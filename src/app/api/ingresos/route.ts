@@ -1,8 +1,10 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { parseMontoPositivo, resolverMetodoPago } from "@/lib/metodos-pago";
+import { fechaDesdeInput } from "@/lib/fechas";
+import { parseMontoPositivo, resolverMetodoPago, tipoCambioMovimiento } from "@/lib/metodos-pago";
 import { esTipoIngresoValido } from "@/lib/ingresos";
+import { facturaValida } from "@/lib/movimientos-lote";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -12,9 +14,13 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { eventoId, monto, concepto, fecha, tipo, numeroFactura, metodoPago } = body;
+    const { eventoId, monto, concepto, fecha, tipo, numeroFactura, metodoPago, tipoCambio } = body;
     if (!eventoId || monto == null) {
       return NextResponse.json({ error: "Faltan campos: eventoId, monto" }, { status: 400 });
+    }
+    const fechaMov = fecha ? fechaDesdeInput(fecha) : new Date();
+    if (!fechaMov) {
+      return NextResponse.json({ error: "Fecha inválida" }, { status: 400 });
     }
     const montoValido = parseMontoPositivo(monto);
     const metodoPagoValido = resolverMetodoPago(metodoPago, "TRANSF_ARS");
@@ -29,14 +35,23 @@ export async function POST(req: Request) {
     if (!esTipoIngresoValido(tipoIngreso)) {
       return NextResponse.json({ error: "Tipo de ingreso inválido" }, { status: 400 });
     }
+    const factura = facturaValida(numeroFactura, metodoPagoValido);
+    if (!factura.ok) {
+      return NextResponse.json({ error: factura.error }, { status: 400 });
+    }
+    const tc = tipoCambioMovimiento(tipoCambio, metodoPagoValido);
+    if (!tc.ok) {
+      return NextResponse.json({ error: tc.error }, { status: 400 });
+    }
     const ingreso = await prisma.ingreso.create({
       data: {
         eventoId,
         monto: montoValido,
         concepto: concepto || null,
-        fecha: fecha ? new Date(fecha) : new Date(),
+        fecha: fechaMov,
         tipo: tipoIngreso,
-        numeroFactura: numeroFactura || null,
+        numeroFactura: factura.numeroFactura,
+        tipoCambio: tc.tipoCambio,
         metodoPago: metodoPagoValido,
       },
     });

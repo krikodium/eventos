@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 
 export async function GET() {
   const session = await auth();
@@ -18,17 +19,24 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { nombre, tarifaPorDia, tarifaArmado, tarifaDesarmeEvento, tarifaDesarmeDepo, tarifaGuardia } = body;
-    if (!nombre || tarifaPorDia == null) {
+    const nombreLimpio = typeof nombre === "string" ? nombre.trim() : "";
+    if (!nombreLimpio || tarifaPorDia == null) {
       return NextResponse.json({ error: "Faltan nombre o tarifa" }, { status: 400 });
     }
+    const porDia = parseMontoNoNegativo(tarifaPorDia);
+    const opcionales = [tarifaArmado, tarifaDesarmeEvento, tarifaDesarmeDepo, tarifaGuardia].map(parseMontoOpcional);
+    if (porDia === null || opcionales.some((o) => !o.ok)) {
+      return NextResponse.json({ error: "Alguna tarifa no es un monto válido" }, { status: 400 });
+    }
+    const [armado, desarmeEvento, desarmeDepo, guardia] = opcionales.map((o) => (o.ok ? (o.valor ?? null) : null));
     const utilero = await prisma.utilero.create({
       data: {
-        nombre,
-        tarifaPorDia: parseFloat(tarifaPorDia),
-        tarifaArmado: tarifaArmado != null && tarifaArmado !== "" ? parseFloat(tarifaArmado) : null,
-        tarifaDesarmeEvento: tarifaDesarmeEvento != null && tarifaDesarmeEvento !== "" ? parseFloat(tarifaDesarmeEvento) : null,
-        tarifaDesarmeDepo: tarifaDesarmeDepo != null && tarifaDesarmeDepo !== "" ? parseFloat(tarifaDesarmeDepo) : null,
-        tarifaGuardia: tarifaGuardia != null && tarifaGuardia !== "" ? parseFloat(tarifaGuardia) : null,
+        nombre: nombreLimpio,
+        tarifaPorDia: porDia,
+        tarifaArmado: armado,
+        tarifaDesarmeEvento: desarmeEvento,
+        tarifaDesarmeDepo: desarmeDepo,
+        tarifaGuardia: guardia,
       },
     });
     return NextResponse.json(utilero);

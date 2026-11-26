@@ -1,18 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { formatMontoInput, normalizarMontoAr } from "@/lib/montos-input";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { parseMontoPositivo } from "@/lib/metodos-pago";
+import { FinanceIcon } from "@/components/ui/finance-icon";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 
-/**
- * Caja chica pensada para el celular.
- *
- * Cargar un gasto operativo en el evento tiene que ser: elegir la caja, tocar
- * un monto, escribir el concepto y listo. Por eso el selector de evento es lo
- * primero, los controles son grandes y el botón de guardar queda fijo abajo,
- * al alcance del pulgar.
- */
+/** Caja por evento: carga rápida e historial, con saldos separados por moneda. */
 
 export type CajaEvento = {
   id: string;
@@ -20,7 +16,8 @@ export type CajaEvento = {
   cliente: string;
   fecha: string;
   estado: string;
-  saldo: number;
+  saldoArs: string;
+  saldoUsd: string;
   movimientos: {
     id: string;
     monto: number;
@@ -32,12 +29,14 @@ export type CajaEvento = {
   }[];
 };
 
-const money = (v: number) =>
+const money = (v: number | string, moneda: "ARS" | "USD" = "ARS") =>
   new Intl.NumberFormat("es-AR", {
     style: "currency",
-    currency: "ARS",
-    maximumFractionDigits: 0,
-  }).format(v);
+    currency: moneda,
+    currencyDisplay: "code",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(v));
 
 const METODOS = [
   { value: "EFECTIVO_ARS", label: "Efectivo ARS" },
@@ -47,7 +46,7 @@ const METODOS = [
 ];
 
 const ctl =
-  "h-12 w-full rounded-lg border border-neutral-300 bg-white px-3 text-base text-neutral-900 transition focus:border-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-900/10";
+  "h-12 w-full rounded-lg border border-neutral-300 bg-white px-3 text-base text-neutral-900 transition focus:border-accent-600 focus:outline-none focus:ring-2 focus:ring-accent-600/10";
 
 export function CajaMovil({
   eventos,
@@ -66,17 +65,27 @@ export function CajaMovil({
   const [monto, setMonto] = useState("");
   const [concepto, setConcepto] = useState("");
   const [metodoPago, setMetodoPago] = useState("EFECTIVO_ARS");
+  const [tipoCambio, setTipoCambio] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [okMsg, setOkMsg] = useState("");
 
   const caja = useMemo(() => eventos.find((e) => e.id === eventoId), [eventos, eventoId]);
 
+  const moneda = metodoPago.endsWith("_USD") ? "USD" : "ARS";
+
   async function guardar() {
+    if (guardando) return;
     if (!eventoId) return;
-    const valor = Number(monto);
-    if (!Number.isFinite(valor) || valor <= 0) {
-      setError("Ingresá un monto mayor a cero.");
+    const montoNormalizado = normalizarMontoAr(monto);
+    const valor = montoNormalizado ? parseMontoPositivo(montoNormalizado) : null;
+    if (valor === null) {
+      setError("Ingresá un monto mayor a cero, con hasta dos decimales.");
+      return;
+    }
+    const tc = moneda === "USD" ? normalizarMontoAr(tipoCambio) : null;
+    if (moneda === "USD" && tipoCambio.trim() && tc === null) {
+      setError("El tipo de cambio no es válido (ej. 1.215 o 1215,50).");
       return;
     }
     setGuardando(true);
@@ -90,11 +99,12 @@ export function CajaMovil({
           movimientos: [
             {
               tipo: "CAJA",
-              monto,
+              monto: montoNormalizado,
               metodoPago,
               sentido,
               concepto: concepto || null,
               empleadaEncargada: nombreUsuario,
+              tipoCambio: tc,
               fecha: new Date().toISOString().slice(0, 10),
             },
           ],
@@ -102,7 +112,7 @@ export function CajaMovil({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "No se pudo guardar");
-      setOkMsg(`${sentido === "EGRESO" ? "Gasto" : "Ingreso"} de ${money(valor)} registrado.`);
+      setOkMsg(`${sentido === "EGRESO" ? "Gasto" : "Ingreso"} de ${money(valor, moneda)} registrado.`);
       setMonto("");
       setConcepto("");
       router.refresh();
@@ -119,7 +129,7 @@ export function CajaMovil({
         <p className="text-sm text-neutral-600">No hay eventos con caja chica disponible.</p>
         <Link
           href="/eventos"
-          className="mt-4 inline-flex rounded-md bg-neutral-900 px-4 py-2 text-[13px] font-semibold text-white"
+          className="mt-4 inline-flex rounded-md bg-accent-600 px-4 py-2 text-[13px] font-semibold text-white"
         >
           Ver eventos
         </Link>
@@ -128,191 +138,103 @@ export function CajaMovil({
   }
 
   return (
-    <div className="pb-28">
-      {/* Selector de caja: lo primero, porque es lo que más se equivoca */}
-      <div className="mb-4">
-        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-          Caja del evento
-        </label>
-        <select
-          value={eventoId}
-          onChange={(e) => setEventoId(e.target.value)}
-          className={ctl}
-        >
-          {eventos.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.nombre} — {e.cliente}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {caja && (
-        <div className="mb-5 rounded-lg border border-neutral-200 bg-white p-4">
-          <div className="flex items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
-                Saldo en caja
-              </p>
-              <p
-                className={`mt-0.5 text-2xl font-semibold tabular-nums ${
-                  caja.saldo < 0 ? "text-rose-600" : "text-neutral-950"
-                }`}
-              >
-                {money(caja.saldo)}
-              </p>
-            </div>
-            <Link
-              href={`/eventos/${caja.id}?s=caja`}
-              className="text-[13px] font-semibold text-accent-600"
-            >
-              Ver evento →
-            </Link>
+    <div className="cash-workspace">
+      <section className="finance-card cash-overview">
+        <div className="cash-selector">
+          <span className="finance-icon"><FinanceIcon name="wallet" /></span>
+          <div className="min-w-0 flex-1">
+            <label htmlFor="caja-evento" className="mb-2 block text-xs font-medium text-neutral-500">Caja del evento</label>
+            <select id="caja-evento" value={eventoId} disabled={guardando}
+              onChange={(e) => { setEventoId(e.target.value); setOkMsg(""); setError(""); }} className={ctl}>
+              {eventos.map((e) => <option key={e.id} value={e.id}>{e.nombre} — {e.cliente}</option>)}
+            </select>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">
-            {caja.movimientos.length} movimiento{caja.movimientos.length === 1 ? "" : "s"} ·{" "}
-            {new Date(caja.fecha).toLocaleDateString("es-AR")}
-          </p>
         </div>
-      )}
+        {caja && <>
+          <div className="cash-balances">
+            <div><p className="finance-label">Disponible en pesos</p><p className={`finance-balance ${Number(caja.saldoArs) < 0 ? "text-rose-700" : ""}`}>{money(caja.saldoArs)}</p></div>
+            <div><p className="finance-label">Disponible en dólares</p><p className={`finance-balance ${Number(caja.saldoUsd) < 0 ? "text-rose-700" : ""}`}>{money(caja.saldoUsd, "USD")}</p></div>
+          </div>
+          <div className="cash-overview-footer">
+            <p>{caja.movimientos.length} movimientos · {new Date(caja.fecha).toLocaleDateString("es-AR", { timeZone: "UTC" })}</p>
+            <Link href={`/eventos/${caja.id}?s=caja`} className="finance-text-link">Ver evento <span aria-hidden="true">↗</span></Link>
+          </div>
+        </>}
+      </section>
 
-      {/* Alta */}
-      <div className="rounded-lg border border-neutral-200 bg-white p-4">
-        <div className="mb-4 grid grid-cols-2 gap-2">
-          {(["EGRESO", "INGRESO"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setSentido(s)}
-              className={`h-11 rounded-lg text-sm font-semibold transition ${
-                sentido === s
-                  ? s === "EGRESO"
-                    ? "bg-rose-600 text-white"
-                    : "bg-emerald-600 text-white"
-                  : "border border-neutral-300 bg-white text-neutral-600"
-              }`}
-            >
-              {s === "EGRESO" ? "Gasto" : "Reposición"}
+      <div className="cash-columns">
+        <form className="finance-card cash-form" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <div><h2 className="finance-section-title">Nuevo movimiento</h2><p className="mt-1 text-sm text-neutral-500">Registrá los gastos y reposiciones del evento.</p></div>
+            <span className="finance-icon"><FinanceIcon name="plus" /></span>
+          </div>
+          <fieldset disabled={guardando} className="min-w-0 disabled:opacity-60">
+            <legend className="sr-only">Datos del movimiento</legend>
+            <div className="cash-segment mb-6">
+              {(["EGRESO", "INGRESO"] as const).map((s) => <button key={s} type="button" aria-pressed={sentido === s} onClick={() => { setSentido(s); setOkMsg(""); }} className={sentido === s ? "is-selected" : ""}>
+                <FinanceIcon name={s === "EGRESO" ? "out" : "in"} />{s === "EGRESO" ? "Gasto" : "Reposición"}
+              </button>)}
+            </div>
+            <label htmlFor="caja-monto" className="finance-label">Monto del movimiento · {moneda}</label>
+            <input id="caja-monto" inputMode="decimal" autoComplete="off" required value={monto} onChange={(e) => setMonto(e.target.value)} onBlur={() => setMonto((m) => formatMontoInput(m))} placeholder="0" className="cash-amount text-right tabular-nums" />
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(moneda === "USD" ? [10, 20, 50, 100] : [1000, 2000, 5000, 10000]).map((v) => <button key={v} type="button" onClick={() => {
+                // Parseo decimal y suma enteros: no redondear silenciosamente el input.
+                const base = monto.trim() ? normalizarMontoAr(monto) : "0";
+                const partes = base?.match(/^(\d+)(?:\.(\d{0,2}))?$/);
+                if (!partes) { setError("El monto no tiene un formato válido (ej. 1.500 o 1500,50)."); return; }
+                const centavos = BigInt(partes[1]) * BigInt(100) + BigInt((partes[2] ?? "").padEnd(2, "0")) + BigInt(v) * BigInt(100);
+                if (centavos > BigInt(Number.MAX_SAFE_INTEGER)) { setError("El monto supera el máximo admitido."); return; }
+                setMonto(formatMontoInput(`${centavos / BigInt(100)}.${String(centavos % BigInt(100)).padStart(2, "0")}`));
+                setError("");
+              }} className="cash-quick">+{v.toLocaleString("es-AR")}</button>)}
+              {monto && <button type="button" onClick={() => setMonto("")} className="cash-quick">Borrar</button>}
+            </div>
+            <label htmlFor="caja-concepto" className="finance-label mb-2 mt-6 block">Concepto</label>
+            <input id="caja-concepto" value={concepto} onChange={(e) => setConcepto(e.target.value)} placeholder="Ej.: taxi, comida del equipo…" className={ctl} />
+            <label htmlFor="caja-metodo" className="finance-label mb-2 mt-5 block">Medio de pago</label>
+            <select id="caja-metodo" value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)} className={ctl}>
+              {METODOS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+            {moneda === "USD" && <>
+              <label htmlFor="caja-tc" className="finance-label mb-2 mt-5 block">Tipo de cambio del día (ARS por USD)</label>
+              <input id="caja-tc" inputMode="decimal" autoComplete="off" value={tipoCambio} onChange={(e) => setTipoCambio(e.target.value)} placeholder="Ej.: 1.215" className={ctl} />
+              {!tipoCambio.trim() && <p className="mt-2 text-xs text-amber-700">Sin tipo de cambio el movimiento no suma en los totales en pesos.</p>}
+            </>}
+          </fieldset>
+          {error && <p role="alert" className="form-error mt-4">{error}</p>}
+          {okMsg && <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{okMsg}</p>}
+          <div className="cash-submit">
+            <button type="submit" disabled={guardando || !monto} className="finance-action finance-action-primary w-full justify-center">
+              {guardando ? <LoadingSpinner className="h-4 w-4 text-white" /> : <FinanceIcon name="plus" />}
+              {guardando ? "Guardando…" : `Registrar ${sentido === "EGRESO" ? "gasto" : "reposición"}`}
             </button>
-          ))}
-        </div>
+            <p className="mt-3 text-center text-xs text-neutral-500">Se registra en la caja del evento seleccionado.</p>
+          </div>
+        </form>
 
-        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-          Monto
-        </label>
-        <input
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min="0"
-          value={monto}
-          onChange={(e) => setMonto(e.target.value)}
-          placeholder="0"
-          className={`${ctl} text-right text-xl font-semibold tabular-nums`}
-        />
-
-        <div className="mt-3 flex flex-wrap gap-2">
-          {[1000, 2000, 5000, 10000, 20000].map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setMonto(String((Number(monto) || 0) + v))}
-              className="h-9 rounded-md border border-neutral-300 px-3 text-[13px] font-medium text-neutral-700 transition active:bg-neutral-100"
-            >
-              +{v.toLocaleString("es-AR")}
-            </button>
-          ))}
-          {monto && (
-            <button
-              type="button"
-              onClick={() => setMonto("")}
-              className="h-9 rounded-md px-3 text-[13px] font-medium text-neutral-500"
-            >
-              Borrar
-            </button>
-          )}
-        </div>
-
-        <label className="mb-1.5 mt-4 block text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-          Concepto
-        </label>
-        <input
-          value={concepto}
-          onChange={(e) => setConcepto(e.target.value)}
-          placeholder="Ej: taxi, comida del equipo…"
-          className={ctl}
-        />
-
-        <label className="mb-1.5 mt-4 block text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-          Método
-        </label>
-        <select
-          value={metodoPago}
-          onChange={(e) => setMetodoPago(e.target.value)}
-          className={ctl}
-        >
-          {METODOS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-
-        {error && <p className="mt-3 text-sm font-medium text-rose-700">{error}</p>}
-        {okMsg && <p className="mt-3 text-sm font-medium text-emerald-700">{okMsg}</p>}
-      </div>
-
-      {/* Últimos movimientos de la caja elegida */}
-      {caja && caja.movimientos.length > 0 && (
-        <div className="mt-5 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-          <p className="border-b border-neutral-100 px-4 py-2.5 text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-            Últimos movimientos
-          </p>
-          <ul className="divide-y divide-neutral-100">
-            {caja.movimientos.slice(0, 8).map((m) => {
-              const esEgreso = m.sentido !== "INGRESO";
-              return (
-                <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] text-neutral-800">
-                      {m.concepto || (esEgreso ? "Gasto" : "Reposición")}
-                    </span>
-                    <span className="block text-xs text-neutral-400">
-                      {new Date(m.fecha).toLocaleDateString("es-AR")} · {m.empleadaEncargada}
-                    </span>
-                  </span>
-                  <span
-                    className={`shrink-0 text-[13px] font-semibold tabular-nums ${
-                      esEgreso ? "text-rose-600" : "text-emerald-700"
-                    }`}
-                  >
-                    {esEgreso ? "−" : "+"}
-                    {money(m.monto)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {/* Guardar fijo abajo: al alcance del pulgar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white/95 p-3 backdrop-blur lg:left-64">
-        <button
-          type="button"
-          onClick={guardar}
-          disabled={guardando || !monto}
-          className={`flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white transition disabled:opacity-40 ${
-            sentido === "EGRESO" ? "bg-rose-600" : "bg-emerald-600"
-          }`}
-        >
-          {guardando && <LoadingSpinner className="h-5 w-5 text-white" />}
-          {guardando
-            ? "Guardando…"
-            : `Registrar ${sentido === "EGRESO" ? "gasto" : "reposición"}${
-                monto ? ` · ${money(Number(monto) || 0)}` : ""
-              }`}
-        </button>
+        <section className="finance-card cash-history">
+          <div className="flex items-center justify-between gap-3 p-6">
+            <div><h2 className="finance-section-title">Últimos movimientos</h2><p className="mt-1 text-sm text-neutral-500">Actividad de esta caja</p></div>
+            <span className="finance-icon"><FinanceIcon name="history" /></span>
+          </div>
+          {caja && caja.movimientos.length > 0 ? <>
+            <ul className="divide-y divide-neutral-100">
+              {caja.movimientos.slice(0, 8).map((m) => {
+                const esEgreso = m.sentido !== "INGRESO";
+                return <li key={m.id} className="cash-movement">
+                  <span className={`movement-icon ${esEgreso ? "" : "movement-income"}`}><FinanceIcon name={esEgreso ? "out" : "in"} /></span>
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-neutral-800" title={m.concepto || undefined}>{m.concepto || (esEgreso ? "Gasto" : "Reposición")}</p>
+                    <p className="mt-1 text-xs text-neutral-500">{new Date(m.fecha).toLocaleDateString("es-AR", { timeZone: "UTC" })} · {m.empleadaEncargada}</p>
+                    <p className="mt-1 text-xs text-neutral-400">{METODOS.find((metodo) => metodo.value === m.metodoPago)?.label ?? "Efectivo ARS"}</p>
+                  </div>
+                  <p className={`movement-amount ${esEgreso ? "text-neutral-800" : "text-emerald-700"}`}>{esEgreso ? "−" : "+"}{money(m.monto, m.metodoPago?.endsWith("_USD") ? "USD" : "ARS")}</p>
+                </li>;
+              })}
+            </ul>
+            <Link href={`/eventos/${caja.id}?s=caja`} className="finance-text-link block border-t border-neutral-100 p-5 text-center">Ver todos los movimientos →</Link>
+          </> : <div className="cash-empty"><span className="finance-icon"><FinanceIcon name="wallet" /></span><h3 className="mt-4 text-sm font-medium text-neutral-800">Tu caja empieza acá</h3><p className="mt-2 max-w-60 text-sm leading-relaxed text-neutral-500">Cuando registres un gasto o una reposición, lo vas a ver en este historial.</p></div>}
+        </section>
       </div>
     </div>
   );

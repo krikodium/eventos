@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "check:cartera": "tsx scripts/check-cartera.ts",
+    "check:registro": "tsx scripts/check-registro-rendicion.ts",
     "postinstall": "prisma generate",
     "db:setup": "prisma generate && prisma migrate dev && npm run db:seed:demo",
     "db:seed": "npx prisma db seed",

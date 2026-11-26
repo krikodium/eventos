@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Navbar } from "@/components/layout/navbar";
 import { prisma } from "@/lib/prisma";
 import { CajaMovil, type CajaEvento } from "@/components/caja/caja-movil";
-import { CAJA_SENTIDO_INGRESO } from "@/lib/caja-chica-pesos";
+import { saldosCajaPorMoneda } from "@/lib/saldos-caja";
 
 export default async function CajaChicaPage({
   searchParams,
@@ -49,11 +49,7 @@ export default async function CajaChicaPage({
     cliente: e.cliente,
     fecha: e.fecha.toISOString(),
     estado: e.estado,
-    // Saldo = lo que entró a la caja menos lo que salió.
-    saldo: e.cajaChica.reduce(
-      (sum, m) => sum + (m.sentido === CAJA_SENTIDO_INGRESO ? m.monto : -m.monto),
-      0
-    ),
+    ...saldosCajaPorMoneda(e.cajaChica),
     movimientos: e.cajaChica.map((m) => ({
       id: m.id,
       monto: m.monto,
@@ -68,16 +64,16 @@ export default async function CajaChicaPage({
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6">
-        <header className="mb-5">
+      <main className="finance-main px-4 py-6 sm:px-6 lg:py-10">
+        <header className="mb-8">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500">
             Operación
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-neutral-950">
+          <h1 className="mt-1 text-3xl font-medium tracking-[-0.02em] text-neutral-950">
             Caja chica
           </h1>
           <p className="mt-1 text-[13px] text-neutral-500">
-            Cargá gastos operativos en el momento, desde donde estés.
+            Cada gasto en su lugar. Administrá las cajas de tus eventos.
           </p>
         </header>
 

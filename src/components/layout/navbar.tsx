@@ -26,10 +26,10 @@ function NavLink({ href, label, icon, exact = false }: { href: string; label: st
   const pathname = usePathname();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
   return (
-    <Link href={href} className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-surface-active text-neutral-950 ring-1 ring-neutral-300/80 shadow-sm" : "text-neutral-500 hover:bg-white/70 hover:text-neutral-900"}`}>
-      <span className={active ? "text-neutral-900" : "text-neutral-400 transition group-hover:text-neutral-600"}><NavIcon name={icon} /></span>
+    <Link href={href} aria-current={active ? "page" : undefined} className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-surface-active text-accent-700" : "text-neutral-500 hover:bg-white/70 hover:text-neutral-900"}`}>
+      <span className={active ? "text-accent-600" : "text-neutral-400 transition group-hover:text-neutral-600"}><NavIcon name={icon} /></span>
       <span>{label}</span>
-      {active ? <span className="ml-auto h-1.5 w-1.5 rounded-full bg-neutral-700" /> : null}
+
     </Link>
   );
 }
@@ -70,8 +70,8 @@ export function Navbar() {
         </nav>
 
         <div className="border-t border-neutral-100 p-3">
-          <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-muted p-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-xs font-bold text-white">{initials}</span>
+          <div className="flex items-center gap-3 rounded-xl bg-surface-muted p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700">{initials}</span>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-neutral-900">{session?.user?.name || "Usuario"}</p><p className="mt-0.5 text-[10px] uppercase tracking-wide text-neutral-400">{isAdmin ? "Administrador" : "Operador"}</p></div>
             <button onClick={() => signOut({ callbackUrl: "/login" })} aria-label="Cerrar sesión" title="Cerrar sesión" className="rounded-lg p-2 text-neutral-400 transition hover:bg-neutral-200 hover:text-neutral-700">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
@@ -83,7 +83,7 @@ export function Navbar() {
       <nav className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-muted/95 backdrop-blur lg:hidden">
         <div className="flex h-14 items-center gap-3 px-4">
           <LogoMark className="h-7 w-7 shrink-0 text-neutral-900" />
-          <div className="min-w-0 flex-1 overflow-x-auto">
+          <div className="scroll-x-limpio min-w-0 flex-1 overflow-x-auto">
             <div className="flex w-max items-center gap-1">
               <Link href="/" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Inicio</Link>
               <Link href="/eventos" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Eventos</Link>

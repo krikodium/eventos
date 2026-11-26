@@ -13,7 +13,7 @@ export default async function ReportesPage() {
     <div className="min-h-screen bg-neutral-50">
       <Navbar />
       <main className="mx-auto max-w-[1480px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <PageHeader eyebrow="Análisis" title="Reportes financieros" description="Analizá períodos puntuales o construí una lectura histórica de ingresos, costos, márgenes y resultados." status="Períodos e histórico" />
+        <PageHeader eyebrow="Análisis" title="Reportes financieros" description="Rendición anual por evento y por mes, todo en pesos con el tipo de cambio de cada pago. Análisis de flujo por período." />
         <ReportesView />
       </main>
     </div>

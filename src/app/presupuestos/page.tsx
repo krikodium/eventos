@@ -49,7 +49,7 @@ export default async function PresupuestosPage() {
           description="Elegí el evento que querés presupuestar. Cada presupuesto queda guardado dentro de su evento."
           status={`${eventos.length} evento${eventos.length === 1 ? "" : "s"}`}
         />
-        <PresupuestosLanding eventos={eventos} libres={libres} />
+        <PresupuestosLanding eventos={eventos} libres={libres} puedeEliminar={isAdmin} />
       </main>
     </div>
   );

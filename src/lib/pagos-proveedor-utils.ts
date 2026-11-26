@@ -7,10 +7,6 @@ export function esMovimientoPago(p: PagoConRol): boolean {
   return (p.rol ?? ROL_MOVIMIENTO) === ROL_MOVIMIENTO;
 }
 
-export function totalMovimientosProveedor<T extends PagoConRol>(pagos: T[]): number {
-  return pagos.filter(esMovimientoPago).reduce((s, p) => s + p.monto, 0);
-}
-
 export type EstadoCompromiso = "PENDIENTE" | "PARTE_PAGA" | "PAGADO";
 
 export function estadoCompromiso(montoCompromiso: number, sumaPagos: number): EstadoCompromiso {

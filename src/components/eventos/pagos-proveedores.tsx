@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO, esMovimientoPago } from "@/lib/pagos-proveedor-utils";
+import { formatMonto, monedaDeMetodo } from "@/lib/montos-input";
 
 type Pago = {
   id: string;
@@ -11,6 +13,8 @@ type Pago = {
   fecha: Date;
   concepto: string | null;
   metodoPago: string;
+  numeroFactura?: string | null;
+  tipoCambio?: number | null;
   rol?: string;
   compromisoId?: string | null;
   proveedor: { nombre: string };
@@ -19,9 +23,8 @@ type Pago = {
 
 type Props = {
   pagos: Pago[];
-  puedeRegistrarMovimiento: boolean;
   puedeEliminar: boolean;
-  puedeCargarCompromiso: boolean;
+  tcEvento?: number | null;
 };
 
 const METODOS: Record<string, string> = {
@@ -35,27 +38,37 @@ const METODOS: Record<string, string> = {
 
 export function PagosProveedores({
   pagos,
-  puedeRegistrarMovimiento,
   puedeEliminar,
-  puedeCargarCompromiso,
+  tcEvento = null,
 }: Props) {
   const router = useRouter();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [confirmar, dialogo] = useConfirm();
 
-  async function handleDelete(id: string) {
+  async function handleDelete(p: Pago) {
     if (!puedeEliminar) return;
-    if (!confirm("¿Eliminar este registro?")) return;
-    setDeletingId(id);
+    const esComp = (p.rol ?? ROL_MOVIMIENTO) === ROL_COMPROMISO;
+    const si = await confirmar({
+      titulo: esComp ? "¿Eliminar esta cotización?" : "¿Eliminar este pago?",
+      detalle: `${p.proveedor.nombre} · ${formatMonto(p.monto, monedaDeMetodo(p.metodoPago))} · ${new Date(
+        p.fecha
+      ).toLocaleDateString("es-AR")}. No se puede deshacer.`,
+      confirmar: "Eliminar",
+      peligro: true,
+    });
+    if (!si) return;
+    setDeletingId(p.id);
+    setError("");
     try {
-      const res = await fetch(`/api/pagos-proveedor/${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/pagos-proveedor/${p.id}`, { method: "DELETE" });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        throw new Error(d.error ?? "Error");
+        throw new Error(d.error ?? "No se pudo eliminar");
       }
       router.refresh();
     } catch (err) {
-      console.error(err);
-      alert(err instanceof Error ? err.message : "Error al eliminar");
+      setError(err instanceof Error ? err.message : "No se pudo eliminar");
     } finally {
       setDeletingId(null);
     }
@@ -67,37 +80,18 @@ export function PagosProveedores({
   const soloMovimientos = pagos.filter(esMovimientoPago);
   const soloCompromisos = pagos.filter((p) => (p.rol ?? ROL_MOVIMIENTO) === ROL_COMPROMISO);
 
-  const totalMov = soloMovimientos.reduce((s, p) => s + p.monto, 0);
-  const totalComp = soloCompromisos.reduce((s, p) => s + p.monto, 0);
-  const totalARS = soloMovimientos
-    .filter((p) => {
-      const m = p.metodoPago || "";
-      return m.endsWith("_ARS") || m === "TRANSFERENCIA" || m === "EFECTIVO" || m === "CHEQUE" || m === "OTRO";
-    })
-    .reduce((s, p) => s + p.monto, 0);
-  const totalUSD = soloMovimientos
-    .filter((p) => (p.metodoPago || "").endsWith("_USD"))
-    .reduce((s, p) => s + p.monto, 0);
-  const porMetodo = soloMovimientos.reduce(
-    (acc, p) => {
-      const m = p.metodoPago || "TRANSF_ARS";
-      acc[m] = (acc[m] ?? 0) + p.monto;
-      return acc;
-    },
-    {} as Record<string, number>
-  );
-
-  const mostrarFormulario = puedeRegistrarMovimiento || puedeCargarCompromiso;
+  // Cada moneda se totaliza por separado: sumar ARS + USD da un número sin sentido.
+  const sumar = (filas: Pago[], moneda: "ARS" | "USD") =>
+    filas.filter((p) => monedaDeMetodo(p.metodoPago) === moneda).reduce((s, p) => s + p.monto, 0);
+  const pagadoArs = sumar(soloMovimientos, "ARS");
+  const pagadoUsd = sumar(soloMovimientos, "USD");
+  const cotizadoArs = sumar(soloCompromisos, "ARS");
+  const cotizadoUsd = sumar(soloCompromisos, "USD");
 
   return (
-    <div className="space-y-6">
-      {mostrarFormulario && (
-        <p className="rounded-lg border border-neutral-200 bg-neutral-50/70 px-4 py-2.5 text-[13px] text-neutral-600">
-          Las altas se cargan desde <strong className="font-semibold text-neutral-900">Registrar
-          movimiento</strong>, arriba. Acá se consulta y se da de baja.
-        </p>
-      )}
-
+    <div className="space-y-4">
+      {dialogo}
+      {error && <p role="alert" className="form-error">{error}</p>}
       {pagos.length > 0 ? (
         <>
           <div className="overflow-x-auto rounded-xl border border-neutral-200">
@@ -109,7 +103,8 @@ export function PagosProveedores({
                   <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Proveedor</th>
                   <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Rubro</th>
                   <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Concepto</th>
-                  <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Método</th>
+                  <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Forma de pago</th>
+                  <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase">Factura</th>
                   <th className="py-2.5 px-3 text-xs font-semibold text-neutral-600 uppercase text-right">Monto</th>
                   <th className="py-2.5 px-3 w-12" />
                 </tr>
@@ -141,17 +136,21 @@ export function PagosProveedores({
                           {METODOS[p.metodoPago] ?? p.metodoPago}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-neutral-900 tabular-nums">
-                        ${p.monto.toLocaleString("es-AR")}
+                      <td className="py-2.5 px-3 tabular-nums text-neutral-600 whitespace-nowrap">
+                        {p.numeroFactura ?? "—"}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-neutral-900 tabular-nums whitespace-nowrap">
+                        {formatMonto(p.monto, monedaDeMetodo(p.metodoPago))}
+                        <TcDetalle monto={p.monto} metodoPago={p.metodoPago} tipoCambio={p.tipoCambio} tcEvento={tcEvento} />
                       </td>
                       <td className="py-2.5 px-3">
                         {puedeEliminar && (
                           <button
                             type="button"
-                            onClick={() => handleDelete(p.id)}
+                            onClick={() => handleDelete(p)}
                             disabled={deletingId === p.id}
                             className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors disabled:opacity-50"
-                            title="Eliminar"
+                            aria-label={`Eliminar registro de ${p.proveedor.nombre}`}
                           >
                             {deletingId === p.id ? (
                               <LoadingSpinner className="h-4 w-4" />
@@ -175,33 +174,57 @@ export function PagosProveedores({
             </table>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-4">
-            <span className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-600">
-              Pagos (mov.): <strong className="tabular-nums text-neutral-900">${totalMov.toLocaleString("es-AR")}</strong>
-            </span>
-            {totalComp > 0 && (
-              <span className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-600">
-                Cotizaciones: <strong className="tabular-nums text-neutral-900">${totalComp.toLocaleString("es-AR")}</strong>
-              </span>
+          <dl className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-[13px] text-neutral-500">
+            <div className="flex gap-1.5">
+              <dt>Pagado ARS</dt>
+              <dd className="font-semibold tabular-nums text-neutral-900">{formatMonto(pagadoArs, "ARS")}</dd>
+            </div>
+            {pagadoUsd > 0 && (
+              <div className="flex gap-1.5">
+                <dt>Pagado USD</dt>
+                <dd className="font-semibold tabular-nums text-neutral-900">{formatMonto(pagadoUsd, "USD")}</dd>
+              </div>
             )}
-            <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-xs text-neutral-600">
-              ARS (mov.): <strong className="tabular-nums text-neutral-900">${totalARS.toLocaleString("es-AR")}</strong>
-            </span>
-            <span className="rounded-lg bg-neutral-100 px-3 py-1.5 text-xs text-neutral-600">
-              USD (mov.): <strong className="tabular-nums text-neutral-900">${totalUSD.toLocaleString("es-AR")}</strong>
-            </span>
-            {Object.entries(porMetodo).map(([metodo, monto]) => (
-              <span key={metodo} className="rounded-lg bg-neutral-50 px-3 py-1.5 text-xs text-neutral-500">
-                {METODOS[metodo] ?? metodo}: <span className="tabular-nums">${monto.toLocaleString("es-AR")}</span>
-              </span>
-            ))}
-          </div>
+            {(cotizadoArs > 0 || cotizadoUsd > 0) && (
+              <div className="flex gap-1.5">
+                <dt>Cotizado</dt>
+                <dd className="font-semibold tabular-nums text-neutral-900">
+                  {[cotizadoArs > 0 && formatMonto(cotizadoArs, "ARS"), cotizadoUsd > 0 && formatMonto(cotizadoUsd, "USD")]
+                    .filter(Boolean)
+                    .join(" + ")}
+                </dd>
+              </div>
+            )}
+          </dl>
         </>
       ) : (
-        <div className="py-12 text-center rounded-xl border border-dashed border-neutral-200 bg-neutral-50/50">
-          <p className="text-neutral-500">No hay pagos ni cotizaciones registrados</p>
-        </div>
+        <p className="empty">Todavía no hay pagos ni cotizaciones registrados.</p>
       )}
     </div>
+  );
+}
+
+/** Debajo del monto USD: con qué TC se pasa a pesos, o aviso si falta. */
+export function TcDetalle({
+  monto,
+  metodoPago,
+  tipoCambio,
+  tcEvento,
+}: {
+  monto: number;
+  metodoPago?: string | null;
+  tipoCambio?: number | null;
+  /** TC de respaldo del evento, para movimientos sin TC propio. */
+  tcEvento?: number | null;
+}) {
+  if (monedaDeMetodo(metodoPago) !== "USD") return null;
+  const tc = tipoCambio || tcEvento;
+  if (!tc) {
+    return <span className="block text-[11px] font-normal text-amber-700">sin tipo de cambio</span>;
+  }
+  return (
+    <span className="block text-[11px] font-normal text-neutral-400">
+      {tipoCambio ? "TC" : "TC evento"} {tc.toLocaleString("es-AR")} · ≈ {formatMonto(monto * tc, "ARS")}
+    </span>
   );
 }

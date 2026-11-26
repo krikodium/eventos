@@ -1,5 +1,6 @@
 "use client";
 
+import { MontoInput } from "@/components/ui/monto-input";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -21,7 +22,7 @@ function PdfLoadingOverlay() {
             </feMerge>
           </filter>
           <linearGradient id="hc-comet" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#d7d4cd" />
+            <stop offset="0%" stopColor="#dedbf9" />
             <stop offset="100%" stopColor="#ffffff" />
           </linearGradient>
         </defs>
@@ -179,7 +180,7 @@ export function PresupuestosGenerator({
           if (p) aplicarPresupuesto(p);
         }
       })
-      .catch(console.error);
+      .catch(() => setMensaje("No se pudieron cargar los presupuestos. Revisá la conexión."));
     // aplicarPresupuesto solo usa setters, estables entre renders.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listaUrl, initialPresupuestoId]);
@@ -273,7 +274,6 @@ export function PresupuestosGenerator({
       setPresupuestoId(saved.id);
       setMensaje("Presupuesto guardado correctamente.");
     } catch (err) {
-      console.error(err);
       setMensaje(err instanceof Error ? err.message : "Error al guardar el presupuesto.");
     } finally {
       setGuardandoPresupuesto(false);
@@ -288,21 +288,25 @@ export function PresupuestosGenerator({
     setCreandoEvento(true);
     setMensaje("");
     try {
-      await fetch(`/api/presupuestos/${presupuestoId}`, {
+      const estadoRes = await fetch(`/api/presupuestos/${presupuestoId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ estadoEvento }),
       });
+      if (!estadoRes.ok) {
+        throw new Error((await estadoRes.json().catch(() => ({}))).error ?? "No se pudo guardar el estado");
+      }
       const res = await fetch(`/api/presupuestos/${presupuestoId}/crear-evento`, {
         method: "POST",
       });
-      if (!res.ok) throw new Error("Error al crear evento");
+      if (!res.ok) {
+        throw new Error((await res.json().catch(() => ({}))).error ?? "No se pudo crear el evento");
+      }
       const evento = await res.json();
       router.push(`/eventos/${evento.id}`);
       router.refresh();
     } catch (err) {
-      console.error(err);
-      setMensaje("No se pudo crear el evento desde el presupuesto.");
+      setMensaje(err instanceof Error ? err.message : "No se pudo crear el evento desde el presupuesto.");
     } finally {
       setCreandoEvento(false);
     }
@@ -836,7 +840,8 @@ export function PresupuestosGenerator({
       const suffix = esInterno ? "interno" : "cliente";
       doc.save(`presupuesto-HC-${form.presupuestoNro || "sin-numero"}-${form.fecha}-${suffix}.pdf`);
     } catch (err) {
-      console.error(err);
+      console.error("PDF presupuesto:", err);
+      setMensaje("No se pudo generar el PDF. Probá de nuevo.");
     } finally {
       // Mantener el overlay un mínimo para que la animación se perciba.
       const elapsed = Date.now() - startedAt;
@@ -1001,7 +1006,7 @@ export function PresupuestosGenerator({
                   type="button"
                   onClick={crearEventoDesdePresupuesto}
                   disabled={!presupuestoId || creandoEvento}
-                  className="px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg text-sm transition-colors flex items-center gap-2"
+                  className="px-4 py-2.5 bg-accent-600 hover:bg-accent-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg text-sm transition-colors flex items-center gap-2"
                 >
                   {creandoEvento ? <LoadingSpinner className="h-4 w-4 text-white" /> : null}
                   {creandoEvento ? "Creando evento..." : "Crear evento desde presupuesto"}
@@ -1025,7 +1030,7 @@ export function PresupuestosGenerator({
             <button
               type="button"
               onClick={addItem}
-              className="rounded-xl bg-neutral-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800"
+              className="rounded-xl bg-accent-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-accent-700"
             >
               + Agregar ítem
             </button>
@@ -1065,28 +1070,20 @@ export function PresupuestosGenerator({
                   />
                 </div>
                 <div>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={item.precioInterno || ""}
-                    onChange={(e) =>
-                      updateItem(item.id, "precioInterno", parseFloat(e.target.value) || 0)
-                    }
+                  <MontoInput
+                    value={item.precioInterno}
+                    onChange={(v) => updateItem(item.id, "precioInterno", v)}
                     placeholder="Costo"
+                    ariaLabel="Costo interno"
                     className={inputClass}
                   />
                 </div>
                 <div>
-                  <input
-                    type="number"
-                    min={0}
-                    step={0.01}
-                    value={item.precioCliente || ""}
-                    onChange={(e) =>
-                      updateItem(item.id, "precioCliente", parseFloat(e.target.value) || 0)
-                    }
+                  <MontoInput
+                    value={item.precioCliente}
+                    onChange={(v) => updateItem(item.id, "precioCliente", v)}
                     placeholder="Cliente"
+                    ariaLabel="Precio al cliente"
                     className={inputClass}
                   />
                 </div>
@@ -1183,15 +1180,25 @@ export function PresupuestosGenerator({
                 <label className={labelClass}>
                   {honorariosTipo === "PORCENTAJE" ? "Porcentaje (%)" : "Monto ($)"}
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={0.5}
-                  value={honorariosMonto || ""}
-                  onChange={(e) => setHonorariosMonto(parseFloat(e.target.value) || 0)}
-                  placeholder={honorariosTipo === "PORCENTAJE" ? "15" : "0"}
-                  className={inputClass}
-                />
+                {honorariosTipo === "FIJO" ? (
+                  <MontoInput
+                    value={honorariosMonto}
+                    onChange={setHonorariosMonto}
+                    ariaLabel="Honorarios (monto fijo)"
+                    className={inputClass}
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={honorariosMonto || ""}
+                    onChange={(e) => setHonorariosMonto(parseFloat(e.target.value) || 0)}
+                    placeholder="15"
+                    className={inputClass}
+                  />
+                )}
               </div>
             </div>
             {honorariosValor > 0 && (
@@ -1267,7 +1274,7 @@ export function PresupuestosGenerator({
             type="button"
             onClick={() => setShowPdfModal(true)}
             disabled={exporting}
-            className="w-full py-3 px-4 bg-neutral-800 hover:bg-neutral-700 disabled:opacity-70 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+            className="w-full py-3 px-4 bg-accent-600 hover:bg-accent-700 disabled:opacity-70 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
           >
             {exporting ? <LoadingSpinner className="h-5 w-5 text-white" /> : null}
             {exporting ? "Generando PDF..." : "Exportar a PDF"}
@@ -1293,7 +1300,7 @@ export function PresupuestosGenerator({
                   <button
                     type="button"
                     onClick={() => generarPDF("cliente")}
-                    className="flex w-full items-center gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-left text-sm font-medium text-white transition-colors hover:bg-neutral-800"
+                    className="flex w-full items-center gap-3 rounded-xl bg-accent-600 px-4 py-3 text-left text-sm font-medium text-white transition-colors hover:bg-accent-700"
                   >
                     <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-white/10 text-base">
                       C
@@ -1308,7 +1315,7 @@ export function PresupuestosGenerator({
                     onClick={() => generarPDF("interno")}
                     className="flex w-full items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-100 px-4 py-3 text-left text-sm font-medium text-neutral-900 transition-colors hover:bg-neutral-200"
                   >
-                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-neutral-900/10 text-base">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-accent-600/10 text-base">
                       I
                     </span>
                     <span>
@@ -1337,14 +1344,14 @@ export function PresupuestosGenerator({
       {/* Vista previa — FIX: tabla con subtotal por fila */}
       <div className="xl:sticky xl:top-24">
         <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-lg shadow-neutral-200/60">
-          <div className="bg-neutral-950 px-5 py-5 text-white">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-accent-300">Resumen en vivo</p>
+          <div className="border-b border-accent-100 bg-accent-50 px-5 py-5 text-neutral-900">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-accent-600">Resumen en vivo</p>
             <h2 className="text-lg font-semibold tracking-tight">
               Vista previa
             </h2>
             <div className="mt-4 flex items-end justify-between gap-3">
               <div><p className="text-xs text-neutral-400">Total al cliente</p><p className="mt-1 text-2xl font-bold tabular-nums">{formatMoney(totalCliente)}</p></div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${margenBruto >= 0 ? "bg-emerald-400/15 text-emerald-300" : "bg-rose-400/15 text-rose-300"}`}>{margenPct.toFixed(1)}%</span>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${margenBruto >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{margenPct.toFixed(1)}%</span>
             </div>
           </div>
           <div className="p-5 space-y-4 text-sm">

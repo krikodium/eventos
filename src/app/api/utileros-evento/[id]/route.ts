@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseMontoOpcional } from "@/lib/metodos-pago";
 
 export async function PATCH(
   req: Request,
@@ -17,9 +18,12 @@ export async function PATCH(
     const { anticipo, montoTransferencia, montoEfectivo } = body;
 
     const data: Record<string, unknown> = {};
-    if (anticipo !== undefined) data.anticipo = parseFloat(anticipo);
-    if (montoTransferencia !== undefined) data.montoTransferencia = montoTransferencia === null || montoTransferencia === "" ? null : parseFloat(montoTransferencia);
-    if (montoEfectivo !== undefined) data.montoEfectivo = montoEfectivo === null || montoEfectivo === "" ? null : parseFloat(montoEfectivo);
+    for (const [campo, valor] of Object.entries({ anticipo, montoTransferencia, montoEfectivo })) {
+      const r = parseMontoOpcional(valor);
+      if (!r.ok) return NextResponse.json({ error: "Algún monto no es válido" }, { status: 400 });
+      // El anticipo no admite null en la base: borrarlo es volverlo a cero.
+      if (r.valor !== undefined) data[campo] = campo === "anticipo" ? (r.valor ?? 0) : r.valor;
+    }
 
     if (Object.keys(data).length === 0) {
       return NextResponse.json({ error: "No hay campos para actualizar" }, { status: 400 });

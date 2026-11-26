@@ -31,7 +31,7 @@ function Barra({ avance }: { avance: number | null }) {
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
       <div
         className={`h-full rounded-full transition-[width] duration-500 ${
-          avance >= 99.5 ? "bg-emerald-500" : avance > 0 ? "bg-neutral-800" : "bg-neutral-300"
+          avance >= 99.5 ? "bg-emerald-500" : avance > 0 ? "bg-accent-600" : "bg-neutral-300"
         }`}
         style={{ width: `${Math.max(avance > 0 ? 3 : 0, avance)}%` }}
       />

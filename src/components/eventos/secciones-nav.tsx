@@ -38,7 +38,7 @@ export function SeccionesNav({
       aria-label="Secciones del evento"
       className="sticky top-0 z-30 -mx-4 mb-6 border-b border-neutral-200 bg-surface-muted/95 px-4 backdrop-blur sm:-mx-6 sm:px-6"
     >
-      <div className="flex gap-1 overflow-x-auto py-2">
+      <div className="scroll-x-limpio flex gap-1 overflow-x-auto py-2">
         {items.map((item) => {
           const activo = item.id === activa;
           return (
@@ -49,7 +49,7 @@ export function SeccionesNav({
               aria-current={activo ? "page" : undefined}
               className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-medium transition ${
                 activo
-                  ? "bg-neutral-900 text-white"
+                  ? "bg-accent-600 text-white"
                   : "text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900"
               }`}
             >

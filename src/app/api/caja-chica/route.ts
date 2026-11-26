@@ -1,8 +1,8 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { CAJA_SENTIDO_EGRESO, CAJA_SENTIDO_INGRESO, montoCajaEnArs } from "@/lib/caja-chica-pesos";
-import { parseMontoPositivo, resolverMetodoPago } from "@/lib/metodos-pago";
+import { CAJA_SENTIDO_EGRESO, CAJA_SENTIDO_INGRESO } from "@/lib/caja-chica-pesos";
+import { parseMontoPositivo, resolverMetodoPago, tipoCambioMovimiento } from "@/lib/metodos-pago";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -12,7 +12,7 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { eventoId, monto, empleadaEncargada, concepto, metodoPago, sentido } = body;
+    const { eventoId, monto, empleadaEncargada, concepto, metodoPago, sentido, tipoCambio } = body;
     if (!eventoId || monto == null || !empleadaEncargada) {
       return NextResponse.json(
         { error: "Faltan campos: eventoId, monto, empleadaEncargada" },
@@ -37,15 +37,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
     }
 
-    const enArs = montoCajaEnArs(montoNum, mp, evento.tipoCambioUsd);
-    if (enArs === "FALTA_TC") {
-      return NextResponse.json(
-        {
-          error:
-            "Para movimientos en USD hace falta el tipo de cambio del evento. Cargalo arriba o pedile a un administrador.",
-        },
-        { status: 400 }
-      );
+    // El TC ya no es requisito para registrar: un USD sin TC se guarda y los
+    // informes en pesos lo señalan como pendiente de conversión.
+    const tc = tipoCambioMovimiento(tipoCambio, mp);
+    if (!tc.ok) {
+      return NextResponse.json({ error: tc.error }, { status: 400 });
     }
 
     const caja = await prisma.cajaChicaEvento.create({
@@ -56,6 +52,7 @@ export async function POST(req: Request) {
         empleadaEncargada,
         concepto: concepto || null,
         metodoPago: mp,
+        tipoCambio: tc.tipoCambio,
       },
     });
     return NextResponse.json(caja);

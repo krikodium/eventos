@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseDias, parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 
 const TIPOS_VALIDOS = ["ARMADO_1", "ARMADO_2", "ARMADO", "GUARDIA", "DESARME_EVENTO", "DESARME_DEPO", "EVENTO"];
 
@@ -48,11 +49,22 @@ export async function POST(req: Request) {
     const utilero = await prisma.utilero.findUnique({ where: { id: utileroId } });
     if (!utilero) return NextResponse.json({ error: "Utilero no encontrado" }, { status: 404 });
 
-    const diasNum = parseFloat(dias);
+    const diasNum = parseDias(dias);
+    if (diasNum === null) {
+      return NextResponse.json({ error: "Los días deben ser mayores a cero (de a medio día)" }, { status: 400 });
+    }
     const montoFinal =
       monto != null && monto !== ""
-        ? parseFloat(monto)
+        ? parseMontoNoNegativo(monto)
         : getMontoDefault(utilero, tipoFinal, diasNum);
+    if (montoFinal === null) {
+      return NextResponse.json({ error: "Monto inválido" }, { status: 400 });
+    }
+    const transf = parseMontoOpcional(montoTransferencia === "" ? undefined : montoTransferencia);
+    const efect = parseMontoOpcional(montoEfectivo === "" ? undefined : montoEfectivo);
+    if (!transf.ok || !efect.ok) {
+      return NextResponse.json({ error: "Monto de pago inválido" }, { status: 400 });
+    }
 
     const existing = await prisma.diaUtilero.findUnique({
       where: {
@@ -75,13 +87,13 @@ export async function POST(req: Request) {
       if (!perm.planillaUtilerosVerPagosDetalle) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.montoTransferencia = parseFloat(montoTransferencia);
+      data.montoTransferencia = transf.valor ?? null;
     }
     if (montoEfectivo != null && montoEfectivo !== "") {
       if (!perm.planillaUtilerosVerPagosDetalle) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.montoEfectivo = parseFloat(montoEfectivo);
+      data.montoEfectivo = efect.valor ?? null;
     }
 
     const diaUtilero = existing

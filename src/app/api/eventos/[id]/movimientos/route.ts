@@ -56,11 +56,23 @@ export async function POST(
           { status: 403 }
         );
       }
-      if (mov.tipo === "PROVEEDOR" && !isAdmin && !permisos.registrarPagosProveedorMovimiento) {
-        return NextResponse.json(
-          { error: "No tenés permiso para registrar pagos a proveedores" },
-          { status: 403 }
-        );
+      if (mov.tipo === "PROVEEDOR" && !isAdmin) {
+        // Pago y cotización son permisos distintos: no alcanza con uno para cargar el otro.
+        const permitido =
+          mov.rol === ROL_COMPROMISO
+            ? permisos.cargaCompromisosProveedor
+            : permisos.registrarPagosProveedorMovimiento;
+        if (!permitido) {
+          return NextResponse.json(
+            {
+              error:
+                mov.rol === ROL_COMPROMISO
+                  ? "No tenés permiso para cargar cotizaciones"
+                  : "No tenés permiso para registrar pagos a proveedores",
+            },
+            { status: 403 }
+          );
+        }
       }
       if (mov.tipo === "CAJA" && !isAdmin && !permisos.cajaChicaVer) {
         return NextResponse.json(
@@ -85,13 +97,18 @@ export async function POST(
           .map((m) => (m as { proveedorId: string }).proveedorId)
       ),
     ];
+    // El rubro sale del proveedor en la base, no del cliente: es lo que
+    // clasifica el costo en la rendición y no debe poder elegirse a mano.
+    const rubroDeProveedor = new Map<string, string>();
     if (proveedorIds.length > 0) {
-      const encontrados = await prisma.proveedorEvento.count({
+      const encontrados = await prisma.proveedorEvento.findMany({
         where: { id: { in: proveedorIds } },
+        select: { id: true, rubroId: true },
       });
-      if (encontrados !== proveedorIds.length) {
+      if (encontrados.length !== proveedorIds.length) {
         return NextResponse.json({ error: "Algún proveedor no existe" }, { status: 400 });
       }
+      for (const p of encontrados) rubroDeProveedor.set(p.id, p.rubroId);
     }
 
     const utileroIds = [
@@ -118,14 +135,34 @@ export async function POST(
       ),
     ];
     if (compromisoIds.length > 0) {
-      const validos = await prisma.pagoProveedor.count({
+      const cotizaciones = await prisma.pagoProveedor.findMany({
         where: { id: { in: compromisoIds }, eventoId, rol: ROL_COMPROMISO },
+        select: { id: true, proveedorId: true, metodoPago: true },
       });
-      if (validos !== compromisoIds.length) {
+      if (cotizaciones.length !== compromisoIds.length) {
         return NextResponse.json(
           { error: "Alguna cotización no pertenece a este evento" },
           { status: 400 }
         );
+      }
+      // El saldo de una cotización se calcula sumando sus pagos sin convertir:
+      // por eso el pago tiene que ser del mismo proveedor y en la misma moneda.
+      const porId = new Map(cotizaciones.map((c) => [c.id, c]));
+      for (const mov of validacion.movimientos) {
+        if (mov.tipo !== "PROVEEDOR" || !mov.compromisoId) continue;
+        const c = porId.get(mov.compromisoId)!;
+        if (c.proveedorId !== mov.proveedorId) {
+          return NextResponse.json(
+            { error: "El pago se imputa a una cotización de otro proveedor" },
+            { status: 400 }
+          );
+        }
+        if (c.metodoPago.endsWith("_USD") !== mov.metodoPago.endsWith("_USD")) {
+          return NextResponse.json(
+            { error: "El pago tiene que ser en la misma moneda que la cotización a la que se imputa" },
+            { status: 400 }
+          );
+        }
       }
     }
 
@@ -140,23 +177,31 @@ export async function POST(
               tipo: mov.tipoIngreso,
               concepto: mov.concepto,
               numeroFactura: mov.numeroFactura,
+              tipoCambio: mov.tipoCambio,
               fecha: mov.fecha,
             },
           });
         } else if (mov.tipo === "PROVEEDOR") {
-          await tx.pagoProveedor.create({
+          const pago = await tx.pagoProveedor.create({
             data: {
               eventoId,
               proveedorId: mov.proveedorId,
-              rubroId: mov.rubroId,
+              rubroId: rubroDeProveedor.get(mov.proveedorId) ?? mov.rubroId,
               monto: mov.monto,
               metodoPago: mov.metodoPago,
               concepto: mov.concepto,
+              numeroFactura: mov.numeroFactura,
+              tipoCambio: mov.tipoCambio,
               fecha: mov.fecha,
+              fechaVencimiento: mov.fechaVencimiento,
               rol: mov.rol,
               compromisoId: mov.compromisoId,
             },
           });
+          await tx.pagoProveedorAuditoria.create({ data: {
+            pagoId: pago.id, usuarioId: session.user.id, accion: "CREAR",
+            detalle: JSON.stringify({ eventoId, monto: String(mov.monto), metodoPago: mov.metodoPago, tipoCambio: mov.tipoCambio, rol: mov.rol, fecha: mov.fecha, fechaVencimiento: mov.fechaVencimiento, compromisoId: mov.compromisoId }),
+          } });
         } else if (mov.tipo === "CAJA") {
           await tx.cajaChicaEvento.create({
             data: {
@@ -166,6 +211,7 @@ export async function POST(
               sentido: mov.sentido,
               empleadaEncargada: mov.empleadaEncargada,
               concepto: mov.concepto,
+              tipoCambio: mov.tipoCambio,
               fecha: mov.fecha,
             },
           });

@@ -169,23 +169,28 @@ model ProveedorEvento {
 }
 
 model PagoProveedor {
-  id           String          @id @default(cuid())
-  eventoId     String
-  evento       Evento          @relation(fields: [eventoId], references: [id], onDelete: Cascade)
-  proveedorId  String
-  proveedor    ProveedorEvento @relation(fields: [proveedorId], references: [id])
-  rubroId      String
-  rubro        Rubro           @relation(fields: [rubroId], references: [id])
-  monto        Float
-  fecha        DateTime
-  concepto     String?
-  metodoPago   String          @default("TRANSF_ARS") // EFECTIVO_USD | EFECTIVO_ARS | TRANSF_ARS | TRANSF_USD
-  createdAt    DateTime        @default(now())
+  id            String          @id @default(cuid())
+  eventoId      String
+  evento        Evento          @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  proveedorId   String
+  proveedor     ProveedorEvento @relation(fields: [proveedorId], references: [id])
+  rubroId       String
+  rubro         Rubro           @relation(fields: [rubroId], references: [id])
+  monto         Float
+  fecha         DateTime
+  fechaVencimiento DateTime? // Fecha límite de la cotización; nunca la fecha del pago real.
+  concepto      String?
+  metodoPago    String          @default("TRANSF_ARS") // EFECTIVO_USD | EFECTIVO_ARS | TRANSF_ARS | TRANSF_USD
+  /// Solo pagos por transferencia (TRANSF_ARS | TRANSF_USD).
+  numeroFactura String?
+  /// Cotización USD→ARS del día del movimiento. Solo para métodos *_USD; null = usa la del evento.
+  tipoCambio    Float?
+  createdAt     DateTime        @default(now())
   /// COMPROMISO = cotización / monto total acordado (carga empleada). MOVIMIENTO = pago registrado (admin).
-  rol          String          @default("MOVIMIENTO")
-  compromisoId String?
-  compromiso   PagoProveedor?  @relation("CompromisoPagos", fields: [compromisoId], references: [id], onDelete: Restrict)
-  pagosHijos   PagoProveedor[] @relation("CompromisoPagos")
+  rol           String          @default("MOVIMIENTO")
+  compromisoId  String?
+  compromiso    PagoProveedor?  @relation("CompromisoPagos", fields: [compromisoId], references: [id], onDelete: Restrict)
+  pagosHijos    PagoProveedor[] @relation("CompromisoPagos")
 
   @@index([eventoId])
   @@index([proveedorId])
@@ -248,6 +253,8 @@ model CajaChicaEvento {
   monto             Float
   sentido           String   @default("EGRESO") // INGRESO (entra a caja) | EGRESO (sale de caja)
   metodoPago        String   @default("EFECTIVO_ARS") // EFECTIVO_USD | EFECTIVO_ARS | TRANSF_ARS | TRANSF_USD
+  /// Cotización USD→ARS del día del movimiento. Solo para métodos *_USD; null = usa la del evento.
+  tipoCambio        Float?
   empleadaEncargada String
   concepto          String?
   fecha             DateTime @default(now())
@@ -262,6 +269,8 @@ model Ingreso {
   evento        Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   monto         Float
   metodoPago    String   @default("TRANSF_ARS") // EFECTIVO_USD | EFECTIVO_ARS | TRANSF_ARS | TRANSF_USD
+  /// Cotización USD→ARS del día del movimiento. Solo para métodos *_USD; null = usa la del evento.
+  tipoCambio    Float?
   concepto      String?
   fecha         DateTime
   tipo          String   @default("PAGO") // SENA | ANTICIPO | PAGO (el número de pago se deriva por fecha)
@@ -269,4 +278,15 @@ model Ingreso {
   createdAt     DateTime @default(now())
 
   @@index([eventoId])
+}
+
+// Sin FK: el historial se conserva aunque se elimine el registro original.
+model PagoProveedorAuditoria {
+  id        String   @id @default(cuid())
+  pagoId    String
+  usuarioId String
+  accion    String
+  detalle   String
+  createdAt DateTime @default(now())
+  @@index([pagoId])
 }

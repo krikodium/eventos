@@ -23,6 +23,8 @@ type Movimiento = {
 };
 
 type Props = {
+  /** Movimientos en USD sin TC que no entran en el gráfico (todo va en ARS). */
+  movimientosSinTc?: number;
   pagos: Array<{
     monto: number;
     concepto: string | null;
@@ -53,7 +55,7 @@ const TIPOS_DIA: Record<string, string> = {
 };
 
 const COLORS = [
-  "#3f3f3d",
+  "#625ce4",
   "#f43f5e",
   "#22c55e",
   "#eab308",
@@ -63,7 +65,7 @@ const COLORS = [
   "#f97316",
 ];
 
-export function ResumenGastosEvento({ pagos, diasUtileros, cajaChica }: Props) {
+export function ResumenGastosEvento({ pagos, diasUtileros, cajaChica, movimientosSinTc = 0 }: Props) {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
 
@@ -165,9 +167,15 @@ export function ResumenGastosEvento({ pagos, diasUtileros, cajaChica }: Props) {
           Resumen de gastos por rubro y proveedor
         </h2>
         <p className="mt-0.5 text-sm text-neutral-500">
-          Desglose de egresos por categoría y proveedor
+          Desglose de egresos por categoría y proveedor, en pesos
         </p>
       </div>
+      {movimientosSinTc > 0 && (
+        <p className="border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
+          {movimientosSinTc} movimiento{movimientosSinTc === 1 ? "" : "s"} en USD sin tipo de cambio no{" "}
+          {movimientosSinTc === 1 ? "aparece" : "aparecen"} en el gráfico.
+        </p>
+      )}
 
       <div className="p-6">
         <div className="grid lg:grid-cols-3 gap-8">

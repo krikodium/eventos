@@ -1,11 +1,11 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Navbar } from "@/components/layout/navbar";
-import { EstadoEventoBadge } from "@/components/ui/estado-badge";
-import { TIPO_EVENTO, ESTADO_EVENTO } from "@/lib/estados";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
+import { Navbar } from "@/components/layout/navbar";
 import { PageHeader } from "@/components/layout/page-header";
+import { EventosListado, type EventoListado } from "@/components/eventos/eventos-listado";
+import { TIPO_EVENTO, ESTADO_EVENTO } from "@/lib/estados";
+import { prisma } from "@/lib/prisma";
 
 type EventosPageProps = {
   searchParams?: Promise<{
@@ -21,392 +21,108 @@ export default async function EventosPage({ searchParams }: EventosPageProps) {
 
   const isAdmin = session.user.role === "ADMIN";
   const params = await searchParams;
-  const q = params?.q?.trim() ?? "";
-  const estadoFiltro = params?.estado ?? "";
-  const tipoFiltro = params?.tipo ?? "";
+  const inicial = {
+    q: params?.q?.trim() ?? "",
+    estado: params?.estado && Object.hasOwn(ESTADO_EVENTO, params.estado) ? params.estado : "",
+    tipo: params?.tipo && Object.hasOwn(TIPO_EVENTO, params.tipo) ? params.tipo : "",
+  };
 
-  const todosEventos = await prisma.evento.findMany({
+  const todos = await prisma.evento.findMany({
     orderBy: { fecha: "desc" },
-    include: {
+    select: {
+      id: true,
+      nombre: true,
+      cliente: true,
+      organizadora: true,
+      provincia: true,
+      localidad: true,
+      presupuestoNro: true,
+      presupuestoTotal: true,
+      estado: true,
+      tipo: true,
+      fecha: true,
       _count: { select: { pagosProveedores: true, diasUtileros: true, ingresos: true } },
     },
   });
 
-
-  const normalizar = (v: string | null | undefined) => v?.toLowerCase().trim() ?? "";
-  const eventos = todosEventos.filter((e) => {
-    const coincideTexto =
-      !q ||
-      [e.nombre, e.cliente, e.organizadora, e.provincia, e.localidad, e.presupuestoNro].some(
-        (value) => normalizar(value).includes(normalizar(q))
-      );
-    return coincideTexto && (!estadoFiltro || e.estado === estadoFiltro) && (!tipoFiltro || e.tipo === tipoFiltro);
-  });
+  const eventos: EventoListado[] = todos.map((e) => ({
+    id: e.id,
+    nombre: e.nombre,
+    cliente: e.cliente,
+    organizadora: e.organizadora,
+    provincia: e.provincia,
+    localidad: e.localidad,
+    presupuestoNro: e.presupuestoNro,
+    presupuestoTotal: e.presupuestoTotal,
+    estado: e.estado,
+    tipo: e.tipo,
+    fecha: e.fecha.toISOString(),
+    movimientos: {
+      ingresos: e._count.ingresos,
+      pagos: e._count.pagosProveedores,
+      utileros: e._count.diasUtileros,
+    },
+  }));
 
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
-  const proximos = todosEventos.filter((e) => new Date(e.fecha) >= hoy);
-  const eventoMasCercano = proximos
-    .slice()
-    .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime())[0];
-  const eventosActivos = todosEventos.filter((e) => ["CONFIRMADO", "EN_CURSO"].includes(e.estado)).length;
-  const eventosBorrador = todosEventos.filter((e) => e.estado === "BORRADOR").length;
-  const eventosConActividad = todosEventos.filter(
-    (e) => e._count.ingresos + e._count.pagosProveedores + e._count.diasUtileros > 0
-  ).length;
-  const totalPresupuestado = todosEventos.reduce((acc, e) => acc + (e.presupuestoTotal ?? 0), 0);
-  const filtrosActivos = Boolean(q || estadoFiltro || tipoFiltro);
+  const proximos = todos.filter((e) => e.fecha >= hoy);
+  const proximo = proximos.slice().sort((a, b) => a.fecha.getTime() - b.fecha.getTime())[0];
+  const activos = todos.filter((e) => ["CONFIRMADO", "EN_CURSO"].includes(e.estado)).length;
+  const borradores = todos.filter((e) => e.estado === "BORRADOR").length;
 
-  const fmtMoney = (v: number) =>
-    v > 0 ? `$${v.toLocaleString("es-AR", { maximumFractionDigits: 0 })}` : "-";
-  const fmtDate = (d: Date) =>
-    new Date(d).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" });
-  const diasHasta = (fecha: Date) => {
-    const target = new Date(fecha);
-    target.setHours(0, 0, 0, 0);
-    const diff = Math.round((target.getTime() - hoy.getTime()) / 86_400_000);
-    if (diff === 0) return "Hoy";
-    if (diff === 1) return "Mañana";
-    if (diff > 1) return `En ${diff} días`;
-    if (diff === -1) return "Ayer";
-    return `Hace ${Math.abs(diff)} días`;
-  };
-
-  const estadoBar = (estado: string) => {
-    switch (estado) {
-      case "FACTURADO":
-        return "bg-neutral-900";
-      case "FINALIZADO":
-        return "bg-neutral-400";
-      case "EN_CURSO":
-        return "bg-neutral-600";
-      case "CONFIRMADO":
-        return "bg-emerald-500";
-      default:
-        return "bg-amber-400";
-    }
-  };
-
-  const accentStyles: Record<string, { tint: string; chip: string; bar: string }> = {
-    slate: { tint: "from-white to-neutral-50/60", chip: "bg-neutral-100 text-neutral-600", bar: "from-neutral-300 to-neutral-400" },
-    teal: { tint: "from-white to-neutral-50/60", chip: "bg-emerald-50 text-emerald-700", bar: "from-emerald-400 to-emerald-500" },
-    emerald: { tint: "from-white to-neutral-50/60", chip: "bg-neutral-100 text-neutral-600", bar: "from-neutral-300 to-neutral-400" },
-    amber: { tint: "from-white to-neutral-50/60", chip: "bg-amber-50 text-amber-700", bar: "from-amber-300 to-amber-400" },
-    violet: { tint: "from-white to-neutral-50/60", chip: "bg-neutral-100 text-neutral-600", bar: "from-neutral-300 to-neutral-400" },
-  };
-
-  const kpiCards: {
-    label: string;
-    value: string | number;
-    accent: keyof typeof accentStyles;
-    icon: React.ReactNode;
-  }[] = [
-    { label: "Eventos cargados", value: todosEventos.length, accent: "slate", icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /> },
-    { label: "Confirmados / en curso", value: eventosActivos, accent: "teal", icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="m5 13 4 4L19 7" /> },
-    { label: "Próximos eventos", value: proximos.length, accent: "emerald", icon: <><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M12 6v6l4 2" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></> },
-    { label: "Borradores por cerrar", value: eventosBorrador, accent: "amber", icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /> },
-    { label: "Con actividad", value: eventosConActividad, accent: "violet", icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M3 12h4l3 8 4-16 3 8h4" /> },
-    { label: "Presupuesto total", value: fmtMoney(totalPresupuestado), accent: "emerald", icon: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M12 3v18m5-14H9.5a2.5 2.5 0 0 0 0 5h5a2.5 2.5 0 0 1 0 5H6" /> },
+  const metricas = [
+    { label: "Eventos", value: todos.length },
+    { label: "Confirmados / en curso", value: activos },
+    { label: "Próximos", value: proximos.length },
+    { label: "Borradores", value: borradores },
   ];
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <PageHeader
           eyebrow="Gestión operativa"
           title="Eventos"
-          description="Seguimiento comercial y operativo: estado, fechas, presupuesto, proveedores, utileros e ingresos asociados."
-          status={`${todosEventos.length} evento${todosEventos.length === 1 ? "" : "s"}`}
+          description="Buscá un evento para ver sus cobros, pagos a proveedores, utileros y caja chica."
           actions={
-            <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/"
-                  className="inline-flex items-center justify-center rounded-xl border border-neutral-200 bg-white px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 transition-colors"
-                >
-                  Ver dashboard
-                </Link>
-                {isAdmin && (
-                  <Link
-                    href="/eventos/nuevo"
-                    className="inline-flex items-center justify-center rounded-xl bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-colors"
-                  >
-                    Nuevo evento
-                  </Link>
-                )}
-            </div>
+            isAdmin && (
+              <Link href="/eventos/nuevo" className="btn btn-primary">
+                Nuevo evento
+              </Link>
+            )
           }
         />
 
-        <section className="mb-7 grid grid-cols-2 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-[0_5px_18px_rgba(36,35,32,0.035)] lg:grid-cols-6 lg:divide-x lg:divide-neutral-200">
-          {kpiCards.map((card) => {
-            const a = accentStyles[card.accent];
-            return (
-              <div
-                key={card.label}
-                className="group border-b border-neutral-200 p-4 transition-colors odd:border-r hover:bg-neutral-50 lg:border-b-0 lg:border-r-0"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-neutral-500 text-[11px] font-semibold uppercase tracking-wider leading-tight">
-                    {card.label}
-                  </p>
-                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${a.chip} transition-transform group-hover:scale-110`}>
-                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      {card.icon}
-                    </svg>
-                  </span>
-                </div>
-                <p className="mt-3 text-2xl font-semibold text-neutral-900 tabular-nums">{card.value}</p>
+        <section className="mb-6 grid grid-cols-2 overflow-hidden rounded-2xl border border-neutral-200 bg-white sm:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.6fr)] sm:divide-x sm:divide-neutral-200">
+          <dl className="contents">
+            {metricas.map((m) => (
+              <div key={m.label} className="border-b border-neutral-100 px-5 py-4 sm:border-b-0">
+                <dt className="text-[12px] font-medium text-neutral-500">{m.label}</dt>
+                <dd className="mt-1 text-2xl font-semibold tabular-nums text-neutral-950">{m.value}</dd>
               </div>
-            );
-          })}
+            ))}
+          </dl>
+          <div className="col-span-2 px-5 py-4 sm:col-span-1">
+            <p className="text-[12px] font-medium text-neutral-500">Próximo evento</p>
+            {proximo ? (
+              <Link href={`/eventos/${proximo.id}`} className="group mt-1 block">
+                <span className="block truncate text-[15px] font-semibold text-neutral-950 group-hover:text-accent-700">
+                  {proximo.nombre}
+                </span>
+                <span className="block text-[12.5px] text-neutral-500" suppressHydrationWarning>
+                  {proximo.cliente} ·{" "}
+                  {proximo.fecha.toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" })}
+                </span>
+              </Link>
+            ) : (
+              <p className="mt-1 text-[13px] text-neutral-500">No hay eventos próximos.</p>
+            )}
+          </div>
         </section>
 
-        <div className="grid lg:grid-cols-[1fr_360px] gap-5 mb-6">
-          <section className="rounded-xl border border-neutral-200 bg-white p-5 shadow-[0_5px_18px_rgba(36,35,32,0.035)]">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-              <div>
-                <h2 className="text-sm font-semibold text-neutral-900">Buscar y filtrar</h2>
-                <p className="text-xs text-neutral-500 mt-1">
-                  {eventos.length} resultado{eventos.length === 1 ? "" : "s"} sobre {todosEventos.length} eventos
-                </p>
-              </div>
-              {filtrosActivos && (
-                <Link
-                  href="/eventos"
-                  className="text-xs font-medium text-neutral-500 hover:text-neutral-900 transition-colors"
-                >
-                  Limpiar filtros
-                </Link>
-              )}
-            </div>
-            <form className="grid md:grid-cols-[1fr_190px_190px_auto] gap-3">
-              <label className="group relative block">
-                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Búsqueda
-                </span>
-                <span className="pointer-events-none absolute left-3 top-[35px] text-neutral-400 transition-colors group-focus-within:text-neutral-800">
-                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.7} d="m21 21-4.35-4.35m1.1-5.15a6.25 6.25 0 1 1-12.5 0 6.25 6.25 0 0 1 12.5 0Z" />
-                  </svg>
-                </span>
-                <input
-                  name="q"
-                  defaultValue={q}
-                  placeholder="Evento, cliente, organizadora..."
-                  className="pl-10 pr-4"
-                />
-              </label>
-
-              <label className="group relative block">
-                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Estado
-                </span>
-                <select
-                  name="estado"
-                  defaultValue={estadoFiltro}
-                  className="peer px-4 pr-10 font-medium"
-                >
-                  <option value="">Todos los estados</option>
-                  {Object.entries(ESTADO_EVENTO).map(([estado, { label }]) => (
-                    <option key={estado} value={estado}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <span className="pointer-events-none absolute right-3 top-[34px] flex h-6 w-6 items-center justify-center rounded-full bg-neutral-100 text-neutral-500 transition peer-focus:bg-neutral-900 peer-focus:text-white">
-                  <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6" />
-                  </svg>
-                </span>
-              </label>
-
-              <label className="group relative block">
-                <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Tipo
-                </span>
-                <select
-                  name="tipo"
-                  defaultValue={tipoFiltro}
-                  className="peer px-4 pr-10 font-medium"
-                >
-                  <option value="">Todos los tipos</option>
-                  {Object.entries(TIPO_EVENTO).map(([tipo, label]) => (
-                    <option key={tipo} value={tipo}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <span className="pointer-events-none absolute right-3 top-[34px] flex h-6 w-6 items-center justify-center rounded-full bg-neutral-100 text-neutral-500 transition peer-focus:bg-neutral-900 peer-focus:text-white">
-                  <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m6 9 6 6 6-6" />
-                  </svg>
-                </span>
-              </label>
-
-              <button
-                type="submit"
-                className="mt-[23px] inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-neutral-900 px-5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-neutral-800 hover:shadow-md focus:outline-none focus:ring-4 focus:ring-neutral-900/15"
-              >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 4.5h18M6.75 12h10.5M10 19.5h4" />
-                </svg>
-                Aplicar
-              </button>
-            </form>
-          </section>
-
-          <aside className="rounded-xl border border-neutral-200 bg-white p-5 shadow-[0_5px_18px_rgba(36,35,32,0.035)]">
-            <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-              Próximo evento
-            </p>
-            {eventoMasCercano ? (
-              <div className="mt-3">
-                <p className="text-lg font-semibold text-neutral-950">{eventoMasCercano.nombre}</p>
-                <p className="text-sm text-neutral-500 mt-1">{eventoMasCercano.cliente}</p>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-neutral-700">{fmtDate(eventoMasCercano.fecha)}</span>
-                  <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold text-neutral-600">
-                    {diasHasta(eventoMasCercano.fecha)}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <p className="mt-3 text-sm text-neutral-500">No hay eventos próximos cargados.</p>
-            )}
-          </aside>
-        </div>
-
-        <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-[0_5px_18px_rgba(36,35,32,0.035)]">
-          <div className="px-5 py-4 border-b border-neutral-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-neutral-900">Eventos cargados</h2>
-              <p className="text-xs text-neutral-500 mt-1">
-                Vista rápida de estado, fecha, presupuesto y movimientos asociados.
-              </p>
-            </div>
-            <span className="text-xs text-neutral-400">Ordenados por fecha más reciente</span>
-          </div>
-
-          {eventos.length > 0 && (
-            <div className="p-4 sm:p-5">
-              <div className="grid gap-3 lg:grid-cols-2">
-                {eventos.map((e) => {
-                  const actividad = e._count.ingresos + e._count.pagosProveedores + e._count.diasUtileros;
-                  const ubicacion = [e.localidad, e.provincia].filter(Boolean).join(", ");
-                  return (
-                    <div
-                      key={e.id}
-                      className="group relative overflow-hidden rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
-                    >
-                      <span className={`absolute inset-y-0 left-0 w-1 ${estadoBar(e.estado)}`} />
-                      <div className="pl-2.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-start gap-3">
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-sm font-bold text-neutral-700">
-                              {e.tipo === "CORPORATIVO" ? "CO" : "PA"}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-neutral-950">{e.nombre}</p>
-                              <p className="mt-0.5 truncate text-xs text-neutral-500">
-                                {TIPO_EVENTO[e.tipo] ?? e.tipo}
-                                {ubicacion && <> · {ubicacion}</>}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="shrink-0">
-                            <EstadoEventoBadge estado={e.estado} />
-                          </span>
-                        </div>
-
-                        <div className="mt-4 grid grid-cols-3 gap-2">
-                          <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-2.5">
-                            <p className="text-[10px] uppercase tracking-wider text-neutral-400">Fecha</p>
-                            <p className="mt-0.5 text-xs font-semibold tabular-nums text-neutral-800">{fmtDate(e.fecha)}</p>
-                            <p className="text-[10px] text-neutral-400">{diasHasta(e.fecha)}</p>
-                          </div>
-                          <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-2.5">
-                            <p className="text-[10px] uppercase tracking-wider text-neutral-400">Cliente</p>
-                            <p className="mt-0.5 truncate text-xs font-semibold text-neutral-800">{e.cliente}</p>
-                            {e.organizadora && <p className="truncate text-[10px] text-neutral-400">Org. {e.organizadora}</p>}
-                          </div>
-                          <div className="rounded-xl border border-neutral-100 bg-neutral-50/70 p-2.5">
-                            <p className="text-[10px] uppercase tracking-wider text-neutral-400">Presupuesto</p>
-                            <p className="mt-0.5 text-xs font-semibold tabular-nums text-neutral-800">{fmtMoney(e.presupuestoTotal ?? 0)}</p>
-                            {e.presupuestoNro && <p className="text-[10px] text-neutral-400">#{e.presupuestoNro}</p>}
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className="rounded-full bg-neutral-100 px-2 py-1 text-[11px] font-medium text-neutral-600">{e._count.ingresos} ingresos</span>
-                            <span className="rounded-full bg-neutral-100 px-2 py-1 text-[11px] font-medium text-neutral-600">{e._count.pagosProveedores} pagos</span>
-                            <span className="rounded-full bg-neutral-100 px-2 py-1 text-[11px] font-medium text-neutral-600">{e._count.diasUtileros} utileros</span>
-                            {actividad === 0 && (
-                              <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-600">Sin movimientos</span>
-                            )}
-                          </div>
-                          <div className="flex gap-2">
-                            <Link
-                              href={`/eventos/${e.id}`}
-                              className="rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 group-hover:border-neutral-300"
-                            >
-                              Ver
-                            </Link>
-                            {isAdmin && (
-                              <Link
-                                href={`/eventos/${e.id}/editar`}
-                                className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:text-neutral-900"
-                              >
-                                Editar
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {eventos.length === 0 && (
-            <div className="py-16 px-6 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400">
-                <svg className="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-              </div>
-              <h3 className="mt-4 text-sm font-semibold text-neutral-900">
-                {filtrosActivos ? "No hay eventos con esos filtros" : "Todavía no hay eventos cargados"}
-              </h3>
-              <p className="mt-1 text-sm text-neutral-500">
-                {filtrosActivos
-                  ? "Probá ajustar la búsqueda, estado o tipo para ampliar los resultados."
-                  : "Creá el primer evento para empezar a registrar presupuesto, proveedores, utileros e ingresos."}
-              </p>
-              <div className="mt-5 flex justify-center gap-2">
-                {filtrosActivos && (
-                  <Link
-                    href="/eventos"
-                    className="rounded-xl border border-neutral-200 bg-white px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 transition-colors"
-                  >
-                    Limpiar filtros
-                  </Link>
-                )}
-                {isAdmin && (
-                  <Link
-                    href="/eventos/nuevo"
-                    className="rounded-xl bg-neutral-900 px-4 py-2 text-sm font-semibold text-white hover:bg-neutral-800 transition-colors"
-                  >
-                    Nuevo evento
-                  </Link>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <EventosListado eventos={eventos} inicial={inicial} isAdmin={isAdmin} />
       </main>
     </div>
   );

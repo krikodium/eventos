@@ -1,14 +1,17 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { parseTipoCambioUsd } from "@/lib/metodos-pago";
+import { validarEvento } from "@/lib/eventos-validacion";
 
+/** Detalle completo con movimientos: solo administradores. */
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  if (!session?.user || session.user.role !== "ADMIN") {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
   const { id } = await params;
   const evento = await prisma.evento.findUnique({
     where: { id },
@@ -32,71 +35,65 @@ export async function PUT(
   }
   const { id } = await params;
   try {
-    const body = await req.json();
-    const {
-      nombre,
-      fecha,
-      fechaFin,
-      tipo,
-      cliente,
-      estado,
-      descripcion,
-      organizadora,
-      provincia,
-      localidad,
-      presupuestoTotal,
-      presupuestoNro,
-      formaPagoAcordada,
-      honorariosHC,
-      viaticosArmado,
-      diasArmado,
-      tipoCambioUsd,
-      cajaChicaAsignadaArs,
-    } = body;
-    const tipoCambioNormalizado =
-      tipoCambioUsd === undefined
-        ? undefined
-        : tipoCambioUsd === null || tipoCambioUsd === ""
-          ? null
-          : parseTipoCambioUsd(tipoCambioUsd);
-    if (tipoCambioUsd !== undefined && tipoCambioNormalizado === null && tipoCambioUsd != null && tipoCambioUsd !== "") {
+    const body = await req.json().catch(() => ({}));
+    const v = validarEvento(body, { parcial: true });
+    if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+    if (Object.keys(v.datos).length === 0) {
+      return NextResponse.json({ error: "No hay cambios" }, { status: 400 });
+    }
+    const existe = await prisma.evento.findUnique({ where: { id }, select: { fecha: true } });
+    if (!existe) return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    // Si solo cambia la fecha de fin, se compara contra la fecha guardada.
+    const inicio = v.datos.fecha ?? existe.fecha;
+    if (v.datos.fechaFin && v.datos.fechaFin < inicio) {
       return NextResponse.json(
-        { error: "El tipo de cambio debe ser un decimal positivo con hasta 6 decimales" },
+        { error: "La fecha de fin no puede ser anterior a la del evento" },
         { status: 400 }
       );
     }
-    const evento = await prisma.evento.update({
-      where: { id },
-      data: {
-        ...(nombre && { nombre }),
-        ...(fecha && { fecha: new Date(fecha) }),
-        ...(fechaFin !== undefined && { fechaFin: fechaFin ? new Date(fechaFin) : null }),
-        ...(tipo && { tipo }),
-        ...(cliente && { cliente }),
-        ...(estado && { estado }),
-        ...(descripcion !== undefined && { descripcion: descripcion || null }),
-        ...(organizadora !== undefined && { organizadora: organizadora || null }),
-        ...(provincia !== undefined && { provincia: provincia || null }),
-        ...(localidad !== undefined && { localidad: localidad || null }),
-        ...(presupuestoTotal !== undefined && { presupuestoTotal: presupuestoTotal != null ? Number(presupuestoTotal) : null }),
-        ...(presupuestoNro !== undefined && { presupuestoNro: presupuestoNro || null }),
-        ...(formaPagoAcordada !== undefined && { formaPagoAcordada: formaPagoAcordada || null }),
-        ...(honorariosHC !== undefined && { honorariosHC: honorariosHC != null ? Number(honorariosHC) : null }),
-        ...(viaticosArmado !== undefined && { viaticosArmado: viaticosArmado != null ? Number(viaticosArmado) : null }),
-        ...(diasArmado !== undefined && { diasArmado: Math.min(2, Math.max(1, parseInt(diasArmado, 10) || 2)) }),
-        ...(tipoCambioUsd !== undefined && { tipoCambioUsd: tipoCambioNormalizado }),
-        ...(cajaChicaAsignadaArs !== undefined && {
-          cajaChicaAsignadaArs: (() => {
-            if (cajaChicaAsignadaArs == null || cajaChicaAsignadaArs === "") return null;
-            const n = Number(cajaChicaAsignadaArs);
-            return n > 0 ? n : null;
-          })(),
-        }),
-      },
-    });
+    const evento = await prisma.evento.update({ where: { id }, data: v.datos });
     return NextResponse.json(evento);
   } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al actualizar evento" }, { status: 500 });
+    console.error("PUT evento:", err);
+    return NextResponse.json({ error: "No se pudo actualizar el evento" }, { status: 500 });
+  }
+}
+
+/**
+ * Baja de un evento cargado por error. Solo sin movimientos de plata ni
+ * utileros: un evento con historia no se borra, se pasa a otro estado.
+ */
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await auth();
+  if (!session?.user || session.user.role !== "ADMIN") {
+    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  }
+  try {
+    const { id } = await params;
+    const evento = await prisma.evento.findUnique({
+      where: { id },
+      select: {
+        _count: {
+          select: { ingresos: true, pagosProveedores: true, diasUtileros: true, cajaChica: true, utilerosEnEvento: true },
+        },
+      },
+    });
+    if (!evento) return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
+    const c = evento._count;
+    if (c.ingresos + c.pagosProveedores + c.diasUtileros + c.cajaChica + c.utilerosEnEvento > 0) {
+      return NextResponse.json(
+        { error: "El evento tiene cobros, pagos, utileros o caja chica: no se puede eliminar" },
+        { status: 409 }
+      );
+    }
+    // Los presupuestos vinculados quedan como libres (onDelete: SetNull).
+    await prisma.evento.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("DELETE evento:", err);
+    return NextResponse.json({ error: "No se pudo eliminar el evento" }, { status: 500 });
   }
 }

@@ -84,7 +84,7 @@ export default function ActivarPage() {
         <PasswordField id="password" label="Nueva contraseña" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" placeholder="12+ caracteres" />
         <PasswordField id="password-confirmacion" label="Repetir contraseña" value={passwordConfirmacion} onChange={(event) => setPasswordConfirmacion(event.target.value)} autoComplete="new-password" />
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-        <button type="submit" disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-60">
+        <button type="submit" disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-accent-700 disabled:cursor-not-allowed disabled:opacity-60">
           {loading && <LoadingSpinner className="h-5 w-5 text-white" />}
           {loading ? "Activando acceso..." : "Definir contraseña y activar"}
         </button>

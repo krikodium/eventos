@@ -22,7 +22,7 @@ export function PageHeader({ eyebrow, title, description, status, actions }: Pag
               </span>
             ) : null}
           </div>
-          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-neutral-950 sm:text-[36px]">{title}</h1>
+          <h1 className="text-3xl font-medium tracking-[-0.03em] text-neutral-950 sm:text-[36px]">{title}</h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-neutral-500 sm:text-[15px]">{description}</p>
         </div>
         {actions ? <div className="shrink-0">{actions}</div> : null}

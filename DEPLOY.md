@@ -12,6 +12,9 @@ Para una instalación nueva, ejecutar los scripts SQL en este orden:
 2. `prisma/eventos-migration-usuarios-independientes.sql`
 3. `prisma/eventos-migration-acceso-temporal.sql`
 4. `prisma/eventos-sync-schema.sql`
+5. `prisma/eventos-migration-factura-pagos.sql`
+6. `prisma/eventos-migration-tc-por-movimiento.sql`
+7. `prisma/eventos-migration-vencimientos-proveedor.sql`
 
 Los scripts están preparados para ejecutarse desde el SQL Editor de Neon.
 

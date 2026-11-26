@@ -25,7 +25,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
-      <body className={`${inter.variable} font-sans antialiased`}>
+      <body className={`${inter.variable} app-theme font-sans antialiased`}>
         <Providers>{children}</Providers>
       </body>
     </html>

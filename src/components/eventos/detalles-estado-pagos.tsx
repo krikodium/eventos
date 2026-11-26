@@ -5,6 +5,8 @@ import {
   normalizarTipoIngreso,
   type TipoIngreso,
 } from "@/lib/ingresos";
+import { sumarMovimientosEnArs } from "@/lib/cartera-eventos";
+import { formatMonto, monedaDeMetodo } from "@/lib/montos-input";
 
 type Evento = {
   nombre: string;
@@ -25,6 +27,8 @@ type Evento = {
 type Ingreso = {
   id: string;
   monto: number;
+  metodoPago: string;
+  tipoCambio?: number | null;
   tipo: string;
   concepto: string | null;
   fecha: Date;
@@ -33,6 +37,8 @@ type Ingreso = {
 type Props = {
   evento: Evento;
   ingresos: Ingreso[];
+  /** TC de respaldo del evento para cobros USD sin TC propio. */
+  tipoCambioUsd?: number | null;
   /**
    * Muestra el bloque destacado de cobrado/saldo. Se apaga cuando la página ya
    * lo muestra arriba, para no repetir el mismo número dos veces en pantalla.
@@ -74,14 +80,25 @@ function CardHeader({ eyebrow, title, subtitle }: { eyebrow: string; title: stri
   );
 }
 
-function construir({ evento, ingresos, mostrarResumen = true }: Props) {
+function construir({ evento, ingresos, tipoCambioUsd = null, mostrarResumen = true }: Props) {
   // El desglose sigue el orden real de cobro: seña, anticipo y luego los pagos
   // numerados. El total suma TODOS los ingresos, sin depender del tipo: antes,
   // un tipo no contemplado quedaba fuera del total cobrado.
   const etiquetaIngreso = etiquetasIngresos(ingresos);
   const porTipo = (t: TipoIngreso) =>
     ingresos.filter((i) => normalizarTipoIngreso(i.tipo) === t);
-  const suma = (items: Ingreso[]) => items.reduce((s, i) => s + i.monto, 0);
+  // En pesos: cada cobro USD con su TC (o el de respaldo del evento).
+  const suma = (items: Ingreso[]) => sumarMovimientosEnArs(items, tipoCambioUsd).totalArs;
+  const cobrosSinTc = sumarMovimientosEnArs(ingresos, tipoCambioUsd).movimientosUsdSinTipoCambio;
+  /** Un cobro suelto en su moneda; si es USD, con el equivalente en pesos. */
+  const importe = (i: Ingreso) => {
+    const moneda = monedaDeMetodo(i.metodoPago);
+    if (moneda === "ARS") return formatMonto(i.monto, "ARS");
+    const tc = i.tipoCambio || tipoCambioUsd;
+    return tc
+      ? `${formatMonto(i.monto, "USD")} ≈ ${formatMonto(i.monto * tc, "ARS")}`
+      : `${formatMonto(i.monto, "USD")} (sin TC)`;
+  };
 
   const senas = porTipo("SENA");
   const anticipos = porTipo("ANTICIPO");
@@ -95,7 +112,7 @@ function construir({ evento, ingresos, mostrarResumen = true }: Props) {
   const pctCobrado = presupuesto > 0 ? Math.min(100, Math.round((totalCobrado / presupuesto) * 100)) : 0;
 
   const provinciaLocalidad = [evento.provincia, evento.localidad].filter(Boolean).join(" / ");
-  const money = (v: number) => `$${v.toLocaleString("es-AR")}`;
+  const money = (v: number) => formatMonto(v, "ARS");
 
   const ficha = (
       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
@@ -154,15 +171,17 @@ function construir({ evento, ingresos, mostrarResumen = true }: Props) {
 
         {/* Desglose de cobros */}
         <dl className="divide-y divide-neutral-100">
-          {senas.length > 0 && <Row label="Seña" value={money(suma(senas))} isMoneda />}
-          {anticipos.length > 0 && (
-            <Row label="Anticipo" value={money(suma(anticipos))} isMoneda />
-          )}
-          {pagos.map((p) => (
-            <Row key={p.id} label={etiquetaIngreso.get(p.id) ?? "Pago"} value={money(p.monto)} isMoneda />
+          {[...senas, ...anticipos, ...pagos].map((p) => (
+            <Row key={p.id} label={etiquetaIngreso.get(p.id) ?? "Pago"} value={importe(p)} isMoneda />
           ))}
           {ingresos.length === 0 && <Row label="Cobros" value={null} />}
         </dl>
+        {cobrosSinTc > 0 && (
+          <p className="border-t border-amber-200 bg-amber-50 px-5 py-2.5 text-xs text-amber-900">
+            {cobrosSinTc} cobro{cobrosSinTc === 1 ? "" : "s"} en USD sin tipo de cambio no{" "}
+            {cobrosSinTc === 1 ? "entra" : "entran"} en el total cobrado.
+          </p>
+        )}
       </div>
   );
 

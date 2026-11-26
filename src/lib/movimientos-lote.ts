@@ -1,5 +1,6 @@
-import { parseMontoPositivo, resolverMetodoPago } from "./metodos-pago";
+import { parseDias, parseMontoPositivo, resolverMetodoPago, tipoCambioMovimiento } from "./metodos-pago";
 import { esTipoIngresoValido } from "./ingresos";
+import { fechaDesdeInput, validarFechaLimite } from "./fechas";
 import { CAJA_SENTIDO_EGRESO, CAJA_SENTIDO_INGRESO } from "./caja-chica-pesos";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "./pagos-proveedor-utils";
 
@@ -23,6 +24,7 @@ export type MovimientoValidado =
       tipoIngreso: string;
       concepto: string | null;
       numeroFactura: string | null;
+      tipoCambio: number | null;
       fecha: Date;
     }
   | {
@@ -32,7 +34,10 @@ export type MovimientoValidado =
       proveedorId: string;
       rubroId: string;
       concepto: string | null;
+      numeroFactura: string | null;
+      tipoCambio: number | null;
       fecha: Date;
+      fechaVencimiento: Date | null;
       /** MOVIMIENTO = plata que salió. COMPROMISO = cotización acordada. */
       rol: string;
       /** Cotización a la que se imputa este pago. Solo para MOVIMIENTO. */
@@ -45,6 +50,7 @@ export type MovimientoValidado =
       sentido: string;
       empleadaEncargada: string;
       concepto: string | null;
+      tipoCambio: number | null;
       fecha: Date;
     }
   | {
@@ -73,11 +79,31 @@ function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor.trim() : null;
 }
 
+const MAX_FACTURA = 40;
+
+/**
+ * N° de factura: solo existe en pagos por transferencia. Con efectivo se
+ * rechaza en vez de descartarse en silencio, para que nadie crea que quedó
+ * guardado un comprobante que no se guardó.
+ */
+export function facturaValida(
+  valor: unknown,
+  metodoPago: string
+): { ok: true; numeroFactura: string | null } | { ok: false; error: string } {
+  const numero = texto(valor);
+  if (numero === null) return { ok: true, numeroFactura: null };
+  if (!metodoPago.startsWith("TRANSF_")) {
+    return { ok: false, error: "El N° de factura solo corresponde a pagos por transferencia" };
+  }
+  if (numero.length > MAX_FACTURA) {
+    return { ok: false, error: `El N° de factura admite hasta ${MAX_FACTURA} caracteres` };
+  }
+  return { ok: true, numeroFactura: numero };
+}
+
 function fechaValida(valor: unknown): Date | null {
   if (!valor) return new Date();
-  if (typeof valor !== "string") return null;
-  const d = new Date(valor);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return fechaDesdeInput(valor);
 }
 
 export function validarLote(filas: unknown): ResultadoLote {
@@ -106,9 +132,9 @@ export function validarLote(filas: unknown): ResultadoLote {
       if (monto === null) {
         return { ok: false, fila: nro, error: "El monto debe ser mayor a cero" };
       }
-      const dias = Number(fila.dias ?? 1);
-      if (!Number.isFinite(dias) || dias <= 0) {
-        return { ok: false, fila: nro, error: "Los días deben ser mayores a cero" };
+      const dias = parseDias(fila.dias ?? 1);
+      if (dias === null) {
+        return { ok: false, fila: nro, error: "Los días deben ser mayores a cero (de a medio día)" };
       }
       movimientos.push({ tipo: "UTILERO", utileroId, tipoTarea, dias, monto });
       continue;
@@ -126,19 +152,25 @@ export function validarLote(filas: unknown): ResultadoLote {
     const fecha = fechaValida(fila.fecha);
     if (fecha === null) return { ok: false, fila: nro, error: "Fecha inválida" };
     const concepto = texto(fila.concepto);
+    const tc = tipoCambioMovimiento(fila.tipoCambio, metodoPago);
+    if (!tc.ok) return { ok: false, fila: nro, error: tc.error };
+    const tipoCambio = tc.tipoCambio;
 
     if (tipo === "INGRESO") {
       const tipoIngreso = texto(fila.tipoIngreso) ?? "PAGO";
       if (!esTipoIngresoValido(tipoIngreso)) {
         return { ok: false, fila: nro, error: "Tipo de cobro inválido" };
       }
+      const factura = facturaValida(fila.numeroFactura, metodoPago);
+      if (!factura.ok) return { ok: false, fila: nro, error: factura.error };
       movimientos.push({
         tipo: "INGRESO",
         monto,
         metodoPago,
         tipoIngreso,
         concepto,
-        numeroFactura: texto(fila.numeroFactura),
+        numeroFactura: factura.numeroFactura,
+        tipoCambio,
         fecha,
       });
       continue;
@@ -151,6 +183,11 @@ export function validarLote(filas: unknown): ResultadoLote {
       if (!rubroId) return { ok: false, fila: nro, error: "Falta el rubro del proveedor" };
       const esCompromiso = fila.rol === ROL_COMPROMISO;
       const compromisoId = texto(fila.compromisoId);
+      const limite = validarFechaLimite(fila.fechaVencimiento);
+      if (!limite.ok || (limite.fecha !== null && !esCompromiso)) {
+        return { ok: false, fila: nro, error: "La fecha límite debe ser válida y corresponde a una cotización" };
+      }
+      const fechaVencimiento = limite.fecha;
       if (esCompromiso && compromisoId) {
         return {
           ok: false,
@@ -158,6 +195,11 @@ export function validarLote(filas: unknown): ResultadoLote {
           error: "Una cotización no se imputa a otra cotización",
         };
       }
+      if (esCompromiso && texto(fila.numeroFactura)) {
+        return { ok: false, fila: nro, error: "Una cotización no lleva N° de factura" };
+      }
+      const factura = facturaValida(fila.numeroFactura, metodoPago);
+      if (!factura.ok) return { ok: false, fila: nro, error: factura.error };
       movimientos.push({
         tipo: "PROVEEDOR",
         monto,
@@ -165,7 +207,10 @@ export function validarLote(filas: unknown): ResultadoLote {
         proveedorId,
         rubroId,
         concepto,
+        numeroFactura: factura.numeroFactura,
+        tipoCambio,
         fecha,
+        fechaVencimiento,
         rol: esCompromiso ? ROL_COMPROMISO : ROL_MOVIMIENTO,
         compromisoId: esCompromiso ? null : compromisoId,
       });
@@ -177,7 +222,13 @@ export function validarLote(filas: unknown): ResultadoLote {
       if (!empleadaEncargada) {
         return { ok: false, fila: nro, error: "Falta quién carga el movimiento de caja" };
       }
-      const sentido = fila.sentido === CAJA_SENTIDO_INGRESO ? CAJA_SENTIDO_INGRESO : CAJA_SENTIDO_EGRESO;
+      // Un sentido desconocido se rechaza: antes caía a EGRESO y podía invertir
+      // el signo de un movimiento sin que nadie lo notara.
+      const sentidoIn = fila.sentido ?? CAJA_SENTIDO_EGRESO;
+      if (sentidoIn !== CAJA_SENTIDO_INGRESO && sentidoIn !== CAJA_SENTIDO_EGRESO) {
+        return { ok: false, fila: nro, error: "Sentido de caja inválido" };
+      }
+      const sentido = sentidoIn;
       movimientos.push({
         tipo: "CAJA",
         monto,
@@ -185,6 +236,7 @@ export function validarLote(filas: unknown): ResultadoLote {
         sentido,
         empleadaEncargada,
         concepto,
+        tipoCambio,
         fecha,
       });
       continue;

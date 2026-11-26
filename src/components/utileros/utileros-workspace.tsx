@@ -1,5 +1,6 @@
 "use client";
 
+import { formatMontoInput, normalizarMontoAr } from "@/lib/montos-input";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { HistorialEvento } from "./historial-evento";
@@ -103,18 +104,35 @@ function initials(nombre: string) {
 function ratesForm(utilero: UtileroHistorial): TarifasForm {
   return {
     nombre: utilero.nombre,
-    tarifaPorDia: String(utilero.tarifaPorDia),
-    tarifaArmado: utilero.tarifaArmado == null ? "" : String(utilero.tarifaArmado),
+    tarifaPorDia: formatMontoInput(String(utilero.tarifaPorDia)),
+    tarifaArmado: utilero.tarifaArmado == null ? "" : formatMontoInput(String(utilero.tarifaArmado)),
     tarifaDesarmeEvento:
-      utilero.tarifaDesarmeEvento == null ? "" : String(utilero.tarifaDesarmeEvento),
+      utilero.tarifaDesarmeEvento == null ? "" : formatMontoInput(String(utilero.tarifaDesarmeEvento)),
     tarifaDesarmeDepo:
-      utilero.tarifaDesarmeDepo == null ? "" : String(utilero.tarifaDesarmeDepo),
-    tarifaGuardia: utilero.tarifaGuardia == null ? "" : String(utilero.tarifaGuardia),
+      utilero.tarifaDesarmeDepo == null ? "" : formatMontoInput(String(utilero.tarifaDesarmeDepo)),
+    tarifaGuardia: utilero.tarifaGuardia == null ? "" : formatMontoInput(String(utilero.tarifaGuardia)),
   };
 }
 
-function nullableNumber(value: string) {
-  return value.trim() === "" ? null : Number(value);
+/** Tarifa tipeada en formato AR → "1234.56"; "" = sin tarifa; lanza si no es válida. */
+function tarifa(value: string, etiqueta: string): string | null {
+  const texto = value.trim();
+  if (texto === "") return null;
+  if (/^0+([.,]0+)?$/.test(texto)) return "0";
+  const n = normalizarMontoAr(texto);
+  if (n === null) throw new Error(`${etiqueta}: el monto no es válido (ej. 45.000).`);
+  return n;
+}
+
+function tarifasPayload(form: TarifasForm) {
+  return {
+    nombre: form.nombre.trim(),
+    tarifaPorDia: tarifa(form.tarifaPorDia, "Día de evento"),
+    tarifaArmado: tarifa(form.tarifaArmado, "Armado"),
+    tarifaDesarmeEvento: tarifa(form.tarifaDesarmeEvento, "Desarme en evento"),
+    tarifaDesarmeDepo: tarifa(form.tarifaDesarmeDepo, "Desarme en depósito"),
+    tarifaGuardia: tarifa(form.tarifaGuardia, "Guardia"),
+  };
 }
 
 function historialPorEvento(utilero: UtileroHistorial) {
@@ -319,14 +337,7 @@ export function UtilerosWorkspace({
       const response = await fetch("/api/utileros", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombre: createForm.nombre.trim(),
-          tarifaPorDia: Number(createForm.tarifaPorDia),
-          tarifaArmado: nullableNumber(createForm.tarifaArmado),
-          tarifaDesarmeEvento: nullableNumber(createForm.tarifaDesarmeEvento),
-          tarifaDesarmeDepo: nullableNumber(createForm.tarifaDesarmeDepo),
-          tarifaGuardia: nullableNumber(createForm.tarifaGuardia),
-        }),
+        body: JSON.stringify(tarifasPayload(createForm)),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "No se pudo crear el utilero.");
@@ -369,14 +380,7 @@ export function UtilerosWorkspace({
       const response = await fetch(`/api/utileros/${selected.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nombre: editForm.nombre.trim(),
-          tarifaPorDia: Number(editForm.tarifaPorDia),
-          tarifaArmado: nullableNumber(editForm.tarifaArmado),
-          tarifaDesarmeEvento: nullableNumber(editForm.tarifaDesarmeEvento),
-          tarifaDesarmeDepo: nullableNumber(editForm.tarifaDesarmeDepo),
-          tarifaGuardia: nullableNumber(editForm.tarifaGuardia),
-        }),
+        body: JSON.stringify(tarifasPayload(editForm)),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "No se pudo actualizar.");
@@ -434,7 +438,7 @@ export function UtilerosWorkspace({
                 setShowCreate((value) => !value);
                 setError("");
               }}
-              className="inline-flex h-9 items-center gap-2 rounded-lg bg-neutral-900 px-3 text-xs font-semibold text-white transition hover:bg-neutral-800"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-accent-600 px-3 text-xs font-semibold text-white transition hover:bg-accent-700"
             >
               <span className="text-lg font-light leading-none">+</span>
               Nuevo
@@ -449,7 +453,7 @@ export function UtilerosWorkspace({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Buscar por nombre"
-              className="h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-9 pr-3 text-sm text-neutral-900 outline-none transition focus:border-neutral-400 focus:bg-white focus:ring-2 focus:ring-neutral-100"
+              className="h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-9 pr-3 text-sm text-neutral-900 outline-none transition focus:border-accent-600 focus:bg-white focus:ring-2 focus:ring-neutral-100"
             />
           </label>
         </div>
@@ -519,7 +523,7 @@ export function UtilerosWorkspace({
             <button
               type="submit"
               disabled={saving}
-              className="mt-4 h-10 w-full rounded-xl bg-neutral-900 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+              className="mt-4 h-10 w-full rounded-xl bg-accent-600 text-sm font-semibold text-white transition hover:bg-accent-700 disabled:opacity-50"
             >
               {saving ? "Guardando..." : "Crear utilero"}
             </button>
@@ -644,7 +648,7 @@ export function UtilerosWorkspace({
                 }}
                 className={`whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition ${
                   tab === id
-                    ? "border-neutral-900 text-neutral-950"
+                    ? "border-accent-600 text-neutral-950"
                     : "border-transparent text-neutral-500 hover:text-neutral-800"
                 }`}
               >
@@ -765,7 +769,7 @@ export function UtilerosWorkspace({
                       value={historyQuery}
                       onChange={(event) => setHistoryQuery(event.target.value)}
                       placeholder="Evento, cliente o tarea"
-                      className="h-10 w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm outline-none transition focus:border-neutral-400 focus:ring-2 focus:ring-neutral-100"
+                      className="h-10 w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm outline-none transition focus:border-accent-600 focus:ring-2 focus:ring-neutral-100"
                     />
                   </label>
                 </div>
@@ -882,7 +886,7 @@ export function UtilerosWorkspace({
                         <button
                           type="submit"
                           disabled={saving}
-                          className="h-10 rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50"
+                          className="h-10 rounded-xl bg-accent-600 px-4 text-sm font-semibold text-white hover:bg-accent-700 disabled:opacity-50"
                         >
                           {saving ? "Guardando..." : "Guardar cambios"}
                         </button>
@@ -976,7 +980,7 @@ export function UtilerosWorkspace({
                                 [row.key]: Math.max(0, Number(event.target.value) || 0),
                               })
                             }
-                            className="h-9 w-20 rounded-lg border border-neutral-200 text-center text-sm font-semibold tabular-nums text-neutral-900 outline-none focus:border-neutral-400 focus:ring-2 focus:ring-neutral-100"
+                            className="h-9 w-20 rounded-lg border border-neutral-200 text-center text-sm font-semibold tabular-nums text-neutral-900 outline-none focus:border-accent-600 focus:ring-2 focus:ring-neutral-100"
                           />
                         </label>
                         <p className="text-right text-base font-semibold tabular-nums text-neutral-950">
@@ -1011,7 +1015,7 @@ export function UtilerosWorkspace({
             <button
               type="button"
               onClick={() => setShowCreate(true)}
-              className="mt-5 h-10 rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white hover:bg-neutral-800"
+              className="mt-5 h-10 rounded-xl bg-accent-600 px-4 text-sm font-semibold text-white hover:bg-accent-700"
             >
               Crear primer utilero
             </button>
@@ -1035,18 +1039,25 @@ function Field({
   type?: "text" | "number";
   placeholder?: string;
 }) {
+  const esMonto = type === "number";
   return (
     <label className="block">
       <span className="mb-1.5 block text-xs font-semibold text-neutral-600">{label}</span>
-      <input
-        type={type}
-        min={type === "number" ? "0" : undefined}
-        step={type === "number" ? "1" : undefined}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        className="h-10 w-full rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-100"
-      />
+      {esMonto ? (
+        <span className="money-input block">
+          <span aria-hidden>$</span>
+          <input
+            inputMode="decimal"
+            autoComplete="off"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onBlur={() => onChange(formatMontoInput(value))}
+            placeholder={placeholder}
+          />
+        </span>
+      ) : (
+        <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
+      )}
     </label>
   );
 }

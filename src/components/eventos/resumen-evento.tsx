@@ -18,17 +18,27 @@ export function CabeceraFinanciera({
   cobrado,
   egresos,
   balance,
+  movimientosUsdSinTc = 0,
 }: {
   presupuesto: number;
   cobrado: number;
   egresos: number;
   balance: number;
+  /** Movimientos USD que no entran en los totales por falta de tipo de cambio. */
+  movimientosUsdSinTc?: number;
 }) {
   const porCobrar = Math.max(0, presupuesto - cobrado);
   const avance = presupuesto > 0 ? Math.min(100, (cobrado / presupuesto) * 100) : null;
 
   return (
     <section className="mb-6 overflow-hidden rounded-lg border border-neutral-200 bg-white">
+      {movimientosUsdSinTc > 0 && (
+        <p className="border-b border-amber-200 bg-amber-50 px-5 py-2.5 text-[13px] text-amber-900">
+          {movimientosUsdSinTc} movimiento{movimientosUsdSinTc === 1 ? "" : "s"} en USD no{" "}
+          {movimientosUsdSinTc === 1 ? "entra" : "entran"} en estos totales porque no tiene tipo de
+          cambio. Cargalo en el pago o definí un TC de respaldo del evento.
+        </p>
+      )}
       <div className="grid divide-y divide-neutral-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="p-5">
           <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">
@@ -42,7 +52,7 @@ export function CabeceraFinanciera({
               <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
                 <div
                   className={`h-full rounded-full transition-[width] duration-500 ${
-                    (avance ?? 0) >= 99.5 ? "bg-emerald-500" : "bg-neutral-800"
+                    (avance ?? 0) >= 99.5 ? "bg-emerald-500" : "bg-accent-600"
                   }`}
                   style={{ width: `${Math.max(avance && avance > 0 ? 3 : 0, avance ?? 0)}%` }}
                 />

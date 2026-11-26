@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { RendicionView } from "./rendicion-view";
+import { Segmented } from "@/components/ui/segmented";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   Bar,
@@ -68,7 +70,7 @@ const COLORS = {
   pagos: "#ef4444",
   utileros: "#f59e0b",
   caja: "#64748b",
-  balance: "#343433",
+  balance: "#625ce4",
 };
 
 function toDateInput(date: Date) {
@@ -154,7 +156,7 @@ function RankingList({
               <p className="shrink-0 text-sm font-semibold tabular-nums text-neutral-950">{formatMoney(item.total)}</p>
             </div>
             <div className="ml-10 h-1.5 overflow-hidden rounded-full bg-neutral-100">
-              <div className="h-full rounded-full bg-neutral-800" style={{ width: `${Math.max(4, (item.total / max) * 100)}%` }} />
+              <div className="h-full rounded-full bg-accent-600" style={{ width: `${Math.max(4, (item.total / max) * 100)}%` }} />
             </div>
           </div>
         ))}
@@ -163,7 +165,27 @@ function RankingList({
   );
 }
 
+type Vista = "rendicion" | "analisis";
+
 export function ReportesView() {
+  const [vista, setVista] = useState<Vista>("rendicion");
+  return (
+    <div className="space-y-6">
+      <Segmented
+        ariaLabel="Tipo de informe"
+        value={vista}
+        onChange={setVista}
+        options={[
+          { value: "rendicion", label: "Rendición de eventos" },
+          { value: "analisis", label: "Análisis por período" },
+        ]}
+      />
+      {vista === "rendicion" ? <RendicionView /> : <AnalisisFinanciero />}
+    </div>
+  );
+}
+
+function AnalisisFinanciero() {
   const today = useMemo(() => new Date(), []);
   const [mode, setMode] = useState<ReportMode>("periodo");
   const [historicalRange, setHistoricalRange] = useState<HistoricalRange>("12");
@@ -251,6 +273,13 @@ export function ReportesView() {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    const t = setTimeout(() => void cargar(), 350);
+    return () => clearTimeout(t);
+    // cargar lee estos mismos valores; se omite de deps para no recrear el timer en cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, desde, hasta, historicalRange]);
 
   async function exportarExcel() {
     if (!data) return;
@@ -416,7 +445,7 @@ export function ReportesView() {
           </div>
           <div className="inline-flex w-full rounded-xl bg-neutral-100 p-1 lg:w-auto" role="group" aria-label="Tipo de reporte">
             <button type="button" onClick={() => selectMode("periodo")} aria-pressed={mode === "periodo"} className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition lg:flex-none ${mode === "periodo" ? "bg-white text-neutral-950 shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}><ReportIcon name="calendar" />Por período</button>
-            <button type="button" onClick={() => selectMode("historico")} aria-pressed={mode === "historico"} className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition lg:flex-none ${mode === "historico" ? "bg-neutral-900 text-white shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}><ReportIcon name="history" />Histórico</button>
+            <button type="button" onClick={() => selectMode("historico")} aria-pressed={mode === "historico"} className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition lg:flex-none ${mode === "historico" ? "bg-accent-600 text-white shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}><ReportIcon name="history" />Histórico</button>
           </div>
         </div>
 
@@ -427,15 +456,15 @@ export function ReportesView() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">Accesos rápidos</p>
                 <div className="grid grid-cols-3 gap-2">
                   {([['mes', 'Mes actual'], ['trimestre', 'Últimos 3 meses'], ['anio', 'Año actual']] as const).map(([value, label]) => (
-                    <button key={value} type="button" onClick={() => applyPeriodPreset(value)} className={`rounded-xl border px-3 py-3 text-xs font-semibold transition ${activePreset === value ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300 hover:bg-neutral-50"}`}>{label}</button>
+                    <button key={value} type="button" onClick={() => applyPeriodPreset(value)} className={`rounded-xl border px-3 py-3 text-xs font-semibold transition ${activePreset === value ? "border-accent-600 bg-accent-600 text-white" : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300 hover:bg-neutral-50"}`}>{label}</button>
                   ))}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div><label htmlFor="report-desde" className="mb-1.5 block text-xs font-semibold text-neutral-600">Desde</label><input id="report-desde" type="date" value={desde} onChange={(event) => { setDesde(event.target.value); setActivePreset("personalizado"); }} max={hasta} className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-3 text-sm text-neutral-900 outline-none transition focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100" /></div>
-                <div><label htmlFor="report-hasta" className="mb-1.5 block text-xs font-semibold text-neutral-600">Hasta</label><input id="report-hasta" type="date" value={hasta} onChange={(event) => { setHasta(event.target.value); setActivePreset("personalizado"); }} min={desde} className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-3 text-sm text-neutral-900 outline-none transition focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100" /></div>
+                <div><label htmlFor="report-desde" className="mb-1.5 block text-xs font-semibold text-neutral-600">Desde</label><input id="report-desde" type="date" value={desde} onChange={(event) => { setDesde(event.target.value); setActivePreset("personalizado"); }} max={hasta} className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-3 text-sm text-neutral-900 outline-none transition focus:border-accent-600 focus:ring-4 focus:ring-neutral-100" /></div>
+                <div><label htmlFor="report-hasta" className="mb-1.5 block text-xs font-semibold text-neutral-600">Hasta</label><input id="report-hasta" type="date" value={hasta} onChange={(event) => { setHasta(event.target.value); setActivePreset("personalizado"); }} min={desde} className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-3 text-sm text-neutral-900 outline-none transition focus:border-accent-600 focus:ring-4 focus:ring-neutral-100" /></div>
               </div>
-              <button type="button" onClick={cargar} disabled={loading} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-neutral-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-60">{loading ? <LoadingSpinner className="h-4 w-4 text-white" /> : <ReportIcon name="chart" />}{loading ? "Generando..." : "Generar reporte"}</button>
+              <p className="flex min-h-12 items-center gap-2 text-xs text-neutral-500" aria-live="polite">{loading ? <><LoadingSpinner className="h-4 w-4" />Actualizando…</> : "Se actualiza al cambiar el período"}</p>
             </div>
           ) : (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-end">
@@ -443,11 +472,11 @@ export function ReportesView() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-neutral-500">Profundidad histórica</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {([['12', '12 meses', 'Último año'], ['24', '24 meses', 'Dos años'], ['36', '36 meses', 'Tres años'], ['todo', 'Todo', 'Desde el primer registro']] as const).map(([value, label, detail]) => (
-                    <button key={value} type="button" onClick={() => applyHistoricalRange(value)} className={`rounded-xl border px-4 py-3 text-left transition ${historicalRange === value ? "border-neutral-900 bg-neutral-900 text-white shadow-sm" : "border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50"}`}><span className="block text-sm font-semibold">{label}</span><span className={`mt-0.5 block text-[11px] ${historicalRange === value ? "text-neutral-300" : "text-neutral-400"}`}>{detail}</span></button>
+                    <button key={value} type="button" onClick={() => applyHistoricalRange(value)} className={`rounded-xl border px-4 py-3 text-left transition ${historicalRange === value ? "border-accent-600 bg-accent-600 text-white shadow-sm" : "border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 hover:bg-neutral-50"}`}><span className="block text-sm font-semibold">{label}</span><span className={`mt-0.5 block text-[11px] ${historicalRange === value ? "text-neutral-300" : "text-neutral-400"}`}>{detail}</span></button>
                   ))}
                 </div>
               </div>
-              <button type="button" onClick={cargar} disabled={loading} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-neutral-900 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-neutral-800 disabled:opacity-60">{loading ? <LoadingSpinner className="h-4 w-4 text-white" /> : <ReportIcon name="history" />}{loading ? "Construyendo histórico..." : "Generar histórico"}</button>
+              <p className="flex min-h-12 items-center gap-2 text-xs text-neutral-500" aria-live="polite">{loading ? <><LoadingSpinner className="h-4 w-4" />Actualizando…</> : "Se actualiza al cambiar el período"}</p>
             </div>
           )}
           {error && <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
@@ -470,7 +499,7 @@ export function ReportesView() {
               <p className="mt-0.5 text-xs text-neutral-500">{formatDate(data.desde)} — {formatDate(data.hasta)} · {cantidadEventos} eventos con movimientos</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={exportarPDF} disabled={exporting !== null} className="inline-flex items-center gap-2 rounded-xl bg-neutral-950 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50">{exporting === "pdf" ? <LoadingSpinner className="h-3.5 w-3.5 text-white" /> : <ReportIcon name="download" />}PDF</button>
+              <button type="button" onClick={exportarPDF} disabled={exporting !== null} className="inline-flex items-center gap-2 rounded-xl bg-accent-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-accent-700 disabled:opacity-50">{exporting === "pdf" ? <LoadingSpinner className="h-3.5 w-3.5 text-white" /> : <ReportIcon name="download" />}PDF</button>
               <button type="button" onClick={exportarExcel} disabled={exporting !== null} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-50">{exporting === "excel" ? <LoadingSpinner className="h-3.5 w-3.5" /> : <ReportIcon name="download" />}Excel</button>
               <button type="button" onClick={exportarCSV} className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-semibold text-neutral-700 transition hover:bg-neutral-100"><ReportIcon name="download" />CSV</button>
             </div>
@@ -489,7 +518,7 @@ export function ReportesView() {
           )}
 
           <section className="overflow-hidden rounded-3xl border border-neutral-200 bg-white shadow-sm">
-            <div className="h-1.5 bg-neutral-900" />
+            <div className="h-1.5 bg-accent-600" />
             <div className="grid xl:grid-cols-[1.05fr_1fr]">
               <div className="relative overflow-hidden border-b border-neutral-200 bg-gradient-to-br from-neutral-50 via-white to-neutral-50/60 p-6 sm:p-8 xl:border-b-0 xl:border-r">
                 <div className={`absolute bottom-0 left-0 top-0 w-1 ${data.totales.balance >= 0 ? "bg-emerald-500" : "bg-rose-500"}`} />

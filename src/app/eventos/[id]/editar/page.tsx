@@ -15,7 +15,14 @@ export default async function EditarEventoPage({
   if (!session?.user || session.user.role !== "ADMIN") redirect("/");
 
   const { id } = await params;
-  const evento = await prisma.evento.findUnique({ where: { id } });
+  const evento = await prisma.evento.findUnique({
+    where: { id },
+    include: {
+      _count: {
+        select: { ingresos: true, pagosProveedores: true, diasUtileros: true, cajaChica: true, utilerosEnEvento: true },
+      },
+    },
+  });
   if (!evento) notFound();
 
   return (
@@ -31,8 +38,9 @@ export default async function EditarEventoPage({
           </svg>
           Volver
         </Link>
-        <PageHeader eyebrow="Eventos" title={`Editar ${evento.nombre}`} description="Actualizá los datos generales y comerciales sin modificar los movimientos ya registrados." status="Edición activa" />
+        <PageHeader eyebrow="Eventos" title={`Editar ${evento.nombre}`} description="Actualizá los datos generales y comerciales sin modificar los movimientos ya registrados." />
         <EventoForm
+          tieneMovimientos={Object.values(evento._count).some((n) => n > 0)}
           evento={{
             id: evento.id,
             nombre: evento.nombre,

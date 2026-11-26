@@ -1,5 +1,7 @@
 "use client";
 
+import { formatMontoInput, normalizarMontoAr } from "@/lib/montos-input";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useMemo, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -56,7 +58,7 @@ const money = (v: number, moneda: Moneda = "ARS") =>
   }).format(v);
 
 const inputBase =
-  "h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900 transition-colors placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-4 focus:ring-neutral-900/10";
+  "h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900 transition-colors placeholder:text-neutral-400 focus:border-accent-600 focus:ring-4 focus:ring-accent-600/10";
 
 const LINEA_VACIA = {
   item: "",
@@ -92,17 +94,25 @@ function FormLinea({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
+  // Importes tipeados en formato AR ("45.000", "1500,5"); vacío = 0.
+  const importe = (t: string) => (t.trim() === "" ? "0" : normalizarMontoAr(t) ?? (/^0+([.,]0+)?$/.test(t.trim()) ? "0" : null));
   const previo = useMemo(() => {
     const cantidad = Number(form.cantidad) || 0;
     return {
-      costo: cantidad * (Number(form.costoUnitario) || 0),
-      cliente: cantidad * (Number(form.precioUnitario) || 0),
+      costo: cantidad * (Number(importe(form.costoUnitario)) || 0),
+      cliente: cantidad * (Number(importe(form.precioUnitario)) || 0),
     };
   }, [form.cantidad, form.costoUnitario, form.precioUnitario]);
 
   async function agregar(e: React.FormEvent) {
     e.preventDefault();
     if (!form.item.trim()) return;
+    const costoUnitario = importe(form.costoUnitario);
+    const precioUnitario = importe(form.precioUnitario);
+    if (costoUnitario === null || precioUnitario === null) {
+      setError("Costo o precio con formato no válido (ej. 45.000 o 1500,50).");
+      return;
+    }
     setGuardando(true);
     setError("");
     try {
@@ -111,6 +121,8 @@ function FormLinea({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          costoUnitario,
+          precioUnitario,
           proveedorId: form.proveedorId || null,
           descripcion: form.descripcion || null,
         }),
@@ -159,13 +171,13 @@ function FormLinea({
             Costo unit.
           </label>
           <input
-            type="number"
-            step="0.01"
-            min="0"
+            inputMode="decimal"
+            autoComplete="off"
             value={form.costoUnitario}
             onChange={(e) => setForm({ ...form, costoUnitario: e.target.value })}
+            onBlur={() => setForm((f) => ({ ...f, costoUnitario: formatMontoInput(f.costoUnitario) }))}
             placeholder="0"
-            className={inputBase}
+            className={`${inputBase} text-right tabular-nums`}
           />
         </div>
         <div className="lg:col-span-2">
@@ -173,13 +185,13 @@ function FormLinea({
             Precio cliente
           </label>
           <input
-            type="number"
-            step="0.01"
-            min="0"
+            inputMode="decimal"
+            autoComplete="off"
             value={form.precioUnitario}
             onChange={(e) => setForm({ ...form, precioUnitario: e.target.value })}
+            onBlur={() => setForm((f) => ({ ...f, precioUnitario: formatMontoInput(f.precioUnitario) }))}
             placeholder="0"
-            className={inputBase}
+            className={`${inputBase} text-right tabular-nums`}
           />
         </div>
         <div className="lg:col-span-1">
@@ -234,7 +246,7 @@ function FormLinea({
           <button
             type="submit"
             disabled={guardando}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-neutral-900 px-4 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent-600 px-4 text-sm font-semibold text-white transition hover:bg-accent-700 disabled:opacity-50"
           >
             {guardando && <LoadingSpinner className="h-4 w-4 text-white" />}
             Agregar ítem
@@ -338,6 +350,11 @@ function FilaLinea({
   );
 }
 
+async function mensajeError(res: Response, porDefecto: string): Promise<string> {
+  const data = await res.json().catch(() => ({}));
+  return data?.error ?? porDefecto;
+}
+
 export function EditorSectores({
   presupuestoId,
   sectoresIniciales,
@@ -351,6 +368,7 @@ export function EditorSectores({
   const [nuevoSector, setNuevoSector] = useState({ nombre: "", grupoOpcion: "" });
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState("");
+  const [confirmar, dialogo] = useConfirm();
 
   const paraCalculo: SectorConLineas[] = useMemo(
     () =>
@@ -407,7 +425,7 @@ export function EditorSectores({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ elegido: !sector.elegido }),
     });
-    if (!res.ok) return;
+    if (!res.ok) return setError(await mensajeError(res, "No se pudo elegir la opción"));
     setSectores((prev) =>
       prev.map((s) => {
         if (s.id === sector.id) return { ...s, elegido: !sector.elegido };
@@ -421,17 +439,29 @@ export function EditorSectores({
   }
 
   async function borrarSector(id: string) {
+    const sector = sectores.find((s) => s.id === id);
+    const si = await confirmar({
+      titulo: `¿Eliminar el sector “${sector?.nombre ?? ""}”?`,
+      detalle: sector?.lineas.length
+        ? `También se eliminan sus ${sector.lineas.length} ítems. No se puede deshacer.`
+        : "No se puede deshacer.",
+      confirmar: "Eliminar sector",
+      peligro: true,
+    });
+    if (!si) return;
+    setError("");
     const res = await fetch(`/api/presupuestos/sectores/${id}`, { method: "DELETE" });
-    if (res.ok) setSectores((prev) => prev.filter((s) => s.id !== id));
+    if (!res.ok) return setError(await mensajeError(res, "No se pudo eliminar el sector"));
+    setSectores((prev) => prev.filter((s) => s.id !== id));
   }
 
   async function borrarLinea(id: string) {
+    setError("");
     const res = await fetch(`/api/presupuestos/lineas/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setSectores((prev) =>
-        prev.map((s) => ({ ...s, lineas: s.lineas.filter((l) => l.id !== id) }))
-      );
-    }
+    if (!res.ok) return setError(await mensajeError(res, "No se pudo eliminar el ítem"));
+    setSectores((prev) =>
+      prev.map((s) => ({ ...s, lineas: s.lineas.filter((l) => l.id !== id) }))
+    );
   }
 
   async function toggleLinea(linea: LineaDTO) {
@@ -440,7 +470,7 @@ export function EditorSectores({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deshabilitado: !linea.deshabilitado }),
     });
-    if (!res.ok) return;
+    if (!res.ok) return setError(await mensajeError(res, "No se pudo actualizar el ítem"));
     const actualizada = await res.json();
     setSectores((prev) =>
       prev.map((s) => ({
@@ -452,6 +482,8 @@ export function EditorSectores({
 
   return (
     <div className="space-y-6">
+      {dialogo}
+      {error && <p role="alert" className="form-error">{error}</p>}
       {/* Resumen vivo */}
       <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
         <div className="border-b border-neutral-100 px-5 py-4">
@@ -663,7 +695,7 @@ export function EditorSectores({
           <button
             type="submit"
             disabled={creando}
-            className="h-10 rounded-lg bg-neutral-900 px-5 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:opacity-50"
+            className="h-10 rounded-lg bg-accent-600 px-5 text-sm font-semibold text-white transition hover:bg-accent-700 disabled:opacity-50"
           >
             Agregar sector
           </button>
@@ -671,11 +703,6 @@ export function EditorSectores({
         <p className="mt-2 text-xs text-neutral-500">
           Los sectores con el mismo grupo son alternativas: no se suman entre sí, se elige una.
         </p>
-        {error && (
-          <p className="mt-3 rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {error}
-          </p>
-        )}
       </form>
     </div>
   );

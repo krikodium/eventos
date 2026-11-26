@@ -2,8 +2,17 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { DiaUtileroForm } from "./dia-utilero-form";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { formatMonto, formatMontoInput, normalizarMontoAr } from "@/lib/montos-input";
+
+/**
+ * Planilla de utileros del evento: una fila por utilero, una columna por
+ * tarea, total y (con permiso) cómo se le paga.
+ *
+ * El alta de tareas se hace desde el formulario de carga de la sección; acá
+ * se consulta y se corrigen montos en línea. El total suma TODAS las tareas
+ * del utilero, igual que la rendición: antes "Día de evento" no entraba.
+ */
 
 type DiaUtilero = {
   id: string;
@@ -29,14 +38,40 @@ type Props = {
   diasUtileros: DiaUtilero[];
   utilerosEnEvento: UtileroEnEvento[];
   puedeEditarDiasArmado: boolean;
-  puedeAgregarFilas: boolean;
   puedeEditarMontosTarea: boolean;
   puedeVerColumnasPago: boolean;
   onDiasArmadoChange?: (dias: number) => void;
 };
 
-function formatMonto(n: number) {
-  return n.toLocaleString("es-AR");
+type Columna = { tipo: string; label: string; offsetDias: number };
+
+const fmt = (n: number) => formatMonto(n, "ARS");
+
+function columnasTareas(diasArmado: number, presentes: Set<string>): Columna[] {
+  const armado: Columna[] =
+    diasArmado >= 2 || presentes.has("ARMADO_2")
+      ? [
+          { tipo: "ARMADO_1", label: "Armado 1", offsetDias: -2 },
+          { tipo: "ARMADO_2", label: "Armado 2", offsetDias: -1 },
+        ]
+      : [{ tipo: "ARMADO_1", label: "Armado", offsetDias: -1 }];
+  return [
+    ...armado,
+    { tipo: "GUARDIA", label: "Guardia", offsetDias: 0 },
+    { tipo: "EVENTO", label: "Día evento", offsetDias: 0 },
+    { tipo: "DESARME_EVENTO", label: "Des. evento", offsetDias: 1 },
+    { tipo: "DESARME_DEPO", label: "Des. depósito", offsetDias: 2 },
+  ];
+}
+
+async function enviar(url: string, method: string, body: unknown) {
+  const res = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "No se pudo guardar");
 }
 
 export function PlanillaUtileros({
@@ -46,471 +81,263 @@ export function PlanillaUtileros({
   diasUtileros,
   utilerosEnEvento,
   puedeEditarDiasArmado,
-  puedeAgregarFilas,
   puedeEditarMontosTarea,
   puedeVerColumnasPago,
   onDiasArmadoChange,
 }: Props) {
   const router = useRouter();
-  const [editingCell, setEditingCell] = useState<{
-    utileroId: string;
-    tipo: string;
-    diaUtileroId?: string;
-  } | null>(null);
-  const [editingPago, setEditingPago] = useState<{
-    utileroId: string;
-    field: "anticipo" | "transferencia";
-    utileroEnEventoId?: string;
-  } | null>(null);
-  const [editValue, setEditValue] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState("");
 
   const fechaEvento = new Date(fecha);
-  const fechaArmado1 = new Date(fechaEvento);
-  fechaArmado1.setDate(fechaArmado1.getDate() - 2);
-  const fechaArmado2 = new Date(fechaEvento);
-  fechaArmado2.setDate(fechaArmado2.getDate() - 1);
-  const fechaGuardia = new Date(fechaEvento);
-  const fechaDesarmeEvento = new Date(fechaEvento);
-  fechaDesarmeEvento.setDate(fechaDesarmeEvento.getDate() + 1);
-  const fechaDesarmeDepo = new Date(fechaEvento);
-  fechaDesarmeDepo.setDate(fechaDesarmeDepo.getDate() + 2);
+  const diaRelativo = (offset: number) => {
+    const d = new Date(fechaEvento);
+    d.setDate(d.getDate() + offset);
+    return d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" });
+  };
 
-  const utilerosUnicos = Array.from(
-    new Map(diasUtileros.map((d) => [d.utileroId, d.utilero])).values()
+  const columnas = columnasTareas(diasArmado, new Set(diasUtileros.map((d) => d.tipo ?? "EVENTO")));
+  const utileros = Array.from(new Map(diasUtileros.map((d) => [d.utileroId, d.utilero])).values()).sort((a, b) =>
+    a.nombre.localeCompare(b.nombre)
   );
 
-  const getMonto = (utileroId: string, tipo: string): number => {
-    const d = diasUtileros.find((x) => x.utileroId === utileroId && x.tipo === tipo);
-    if (d) return d.monto;
-    const armado = diasUtileros.find((x) => x.utileroId === utileroId && x.tipo === "ARMADO");
-    if (armado && (tipo === "ARMADO_1" || tipo === "ARMADO_2")) return armado.monto;
-    return 0;
-  };
+  /** Tarea del utilero; "ARMADO" (variante vieja) se muestra como Armado 1. */
+  const tarea = (utileroId: string, tipo: string) =>
+    diasUtileros.find((d) => d.utileroId === utileroId && (d.tipo ?? "EVENTO") === tipo) ??
+    (tipo === "ARMADO_1" ? diasUtileros.find((d) => d.utileroId === utileroId && d.tipo === "ARMADO") : undefined);
 
-  const getTotal = (utileroId: string) => {
-    let total = 0;
-    if (diasArmado >= 1) total += getMonto(utileroId, "ARMADO_1") || getMonto(utileroId, "ARMADO");
-    if (diasArmado >= 2) total += getMonto(utileroId, "ARMADO_2");
-    total += getMonto(utileroId, "GUARDIA");
-    total += getMonto(utileroId, "DESARME_DEPO");
-    total += getMonto(utileroId, "DESARME_EVENTO");
-    return total;
-  };
+  const totalUtilero = (utileroId: string) =>
+    diasUtileros.filter((d) => d.utileroId === utileroId).reduce((s, d) => s + d.monto, 0);
+  const pago = (utileroId: string) => utilerosEnEvento.find((u) => u.utileroId === utileroId);
 
-  const getUtileroEnEvento = (utileroId: string): UtileroEnEvento | undefined =>
-    utilerosEnEvento.find((u) => u.utileroId === utileroId);
-
-  const getEfectivoAPagar = (utileroId: string) => {
-    const total = getTotal(utileroId);
-    const ue = getUtileroEnEvento(utileroId);
-    const anticipo = ue?.anticipo ?? 0;
-    const transferencia = ue?.montoTransferencia ?? 0;
-    return Math.max(0, total - anticipo - transferencia);
-  };
-
-  async function saveMonto(utileroId: string, tipo: string, value: number) {
-    const diaUtilero = diasUtileros.find(
-      (d) =>
-        d.utileroId === utileroId &&
-        (d.tipo === tipo || (tipo === "ARMADO_1" && d.tipo === "ARMADO") || (tipo === "ARMADO_2" && d.tipo === "ARMADO"))
-    );
-    setLoading(true);
+  async function guardar(accion: () => Promise<void>) {
+    setGuardando(true);
+    setError("");
     try {
-      if (diaUtilero) {
-        await fetch(`/api/dias-utilero/${diaUtilero.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ monto: value }),
-        });
-      } else {
-        await fetch("/api/dias-utilero", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventoId,
-            utileroId,
-            tipo,
-            dias: 1,
-            monto: value,
-          }),
-        });
-      }
+      await accion();
       router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar");
     } finally {
-      setLoading(false);
-      setEditingCell(null);
+      setGuardando(false);
     }
   }
 
-  async function savePago(
-    utileroId: string,
-    anticipo: number,
-    transferencia: number | null
-  ) {
-    setLoading(true);
-    try {
-      const ue = getUtileroEnEvento(utileroId);
-      if (ue) {
-        await fetch(`/api/utileros-evento/${ue.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            anticipo,
-            montoTransferencia: transferencia,
-          }),
-        });
-      } else {
-        await fetch("/api/utileros-evento", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            eventoId,
-            utileroId,
-            anticipo,
-            montoTransferencia: transferencia,
-          }),
-        });
-      }
-      router.refresh();
-    } finally {
-      setLoading(false);
-      setEditingPago(null);
-    }
-  }
+  const guardarTarea = (utileroId: string, tipo: string, monto: string) =>
+    guardar(async () => {
+      const existente = tarea(utileroId, tipo);
+      if (existente) await enviar(`/api/dias-utilero/${existente.id}`, "PATCH", { monto });
+      else await enviar("/api/dias-utilero", "POST", { eventoId, utileroId, tipo, dias: 1, monto });
+    });
 
-  const thClass =
-    "py-2.5 px-2 text-left text-[11px] font-semibold text-neutral-500 uppercase tracking-wide bg-neutral-50 border-b border-neutral-100";
-  const tdClass = (i: number) =>
-    `py-2 px-2 text-sm tabular-nums ${i % 2 === 0 ? "bg-white" : "bg-neutral-50"}`;
-  const tdPagoClass = (i: number) =>
-    `py-2 px-2 text-sm tabular-nums bg-neutral-200/50 ${i % 2 === 0 ? "border-l border-neutral-200/90" : ""}`;
+  const guardarPago = (utileroId: string, campo: "anticipo" | "montoTransferencia", monto: string) =>
+    guardar(async () => {
+      const ue = pago(utileroId);
+      if (ue) await enviar(`/api/utileros-evento/${ue.id}`, "PATCH", { [campo]: monto });
+      else await enviar("/api/utileros-evento", "POST", { eventoId, utileroId, [campo]: monto });
+    });
+
+  const totalGeneral = diasUtileros.reduce((s, d) => s + d.monto, 0);
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-neutral-200 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-neutral-100 px-6 py-4">
+    <section className="relative overflow-hidden rounded-2xl border border-neutral-200 bg-white" aria-labelledby="planilla-titulo">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-5 py-4">
         <div>
-          <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-accent-600">Equipo operativo</p>
-          <h2 className="text-lg font-semibold tracking-tight text-neutral-900">Planilla de pagos · Utileros</h2>
+          <h2 id="planilla-titulo" className="text-[15px] font-semibold text-neutral-900">Planilla de utileros</h2>
+          <p className="mt-0.5 text-[12.5px] text-neutral-500">
+            {puedeEditarMontosTarea ? "Hacé click en un monto para corregirlo. Enter guarda, Escape cancela." : "Montos por tarea y total por utilero."}
+          </p>
         </div>
-        <div className="flex items-center gap-3">
-          <label className="text-neutral-600 text-sm">Días de armado</label>
+        <div className="flex items-center gap-2.5">
+          <span className="text-[13px] text-neutral-600">Días de armado</span>
           {puedeEditarDiasArmado && onDiasArmadoChange ? (
-            <select
-              value={diasArmado}
-              onChange={(e) => onDiasArmadoChange(parseInt(e.target.value, 10))}
-              className="px-3 py-1.5 bg-white border border-neutral-200 rounded-lg text-neutral-900 font-medium focus:ring-2 focus:ring-neutral-300 focus:border-neutral-300"
-            >
-              <option value={1}>1</option>
-              <option value={2}>2</option>
-            </select>
+            <div className="segmented segmented-sm" role="radiogroup" aria-label="Días de armado">
+              {[1, 2].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={diasArmado === n}
+                  className={diasArmado === n ? "is-active" : undefined}
+                  onClick={() => onDiasArmadoChange(n)}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
           ) : (
-            <span className="px-3 py-1.5 bg-white border border-neutral-200 rounded-lg text-neutral-900 font-medium">
-              {diasArmado}
-            </span>
+            <strong className="text-[13px] text-neutral-900">{diasArmado}</strong>
           )}
         </div>
-      </div>
+      </header>
 
-      {puedeAgregarFilas && (
-        <div className="px-6 py-4 border-b border-neutral-200 bg-neutral-50/50">
-          <DiaUtileroForm eventoId={eventoId} />
+      {error && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-5 py-2.5 text-[13px] text-rose-700">{error}</p>}
+
+      {utileros.length === 0 ? (
+        <p className="empty">Todavía no hay tareas de utileros. Cargalas con el formulario de arriba.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="table planilla">
+            <thead>
+              <tr>
+                <th>Utilero</th>
+                {columnas.map((c) => (
+                  <th key={c.tipo} className="text-right">
+                    {c.label}
+                    <span className="block text-[10px] font-medium normal-case tracking-normal text-neutral-400">
+                      {diaRelativo(c.offsetDias)}
+                    </span>
+                  </th>
+                ))}
+                <th className="text-right">Total</th>
+                {puedeVerColumnasPago && (
+                  <>
+                    <th className="text-right planilla-pago">Anticipo</th>
+                    <th className="text-right planilla-pago">Transferencia</th>
+                    <th className="text-right planilla-pago">Efectivo a pagar</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {utileros.map((u) => {
+                const total = totalUtilero(u.id);
+                const ue = pago(u.id);
+                const efectivo = Math.max(0, total - (ue?.anticipo ?? 0) - (ue?.montoTransferencia ?? 0));
+                return (
+                  <tr key={u.id}>
+                    <td className="font-medium text-neutral-900">{u.nombre}</td>
+                    {columnas.map((c) => (
+                      <td key={c.tipo} className="text-right">
+                        <CeldaMonto
+                          valor={tarea(u.id, c.tipo)?.monto ?? 0}
+                          editable={puedeEditarMontosTarea && !guardando}
+                          etiqueta={`${c.label} de ${u.nombre}`}
+                          onGuardar={(m) => guardarTarea(u.id, c.tipo, m)}
+                          onError={setError}
+                        />
+                      </td>
+                    ))}
+                    <td className="text-right font-semibold tabular-nums text-neutral-900">{fmt(total)}</td>
+                    {puedeVerColumnasPago && (
+                      <>
+                        <td className="text-right planilla-pago">
+                          <CeldaMonto
+                            valor={ue?.anticipo ?? 0}
+                            editable={!guardando}
+                            etiqueta={`Anticipo de ${u.nombre}`}
+                            onGuardar={(m) => guardarPago(u.id, "anticipo", m)}
+                            onError={setError}
+                          />
+                        </td>
+                        <td className="text-right planilla-pago">
+                          <CeldaMonto
+                            valor={ue?.montoTransferencia ?? 0}
+                            editable={!guardando}
+                            etiqueta={`Transferencia a ${u.nombre}`}
+                            onGuardar={(m) => guardarPago(u.id, "montoTransferencia", m)}
+                            onError={setError}
+                          />
+                        </td>
+                        <td className="text-right font-semibold tabular-nums planilla-pago">{fmt(efectivo)}</td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td className="font-semibold text-neutral-900">Total</td>
+                {columnas.map((c) => {
+                  const suma = utileros.reduce((s, u) => s + (tarea(u.id, c.tipo)?.monto ?? 0), 0);
+                  return (
+                    <td key={c.tipo} className="text-right tabular-nums">
+                      {suma ? fmt(suma) : <span className="text-neutral-300">—</span>}
+                    </td>
+                  );
+                })}
+                <td className="text-right font-semibold tabular-nums text-neutral-900">{fmt(totalGeneral)}</td>
+                {puedeVerColumnasPago && <td colSpan={3} className="planilla-pago" />}
+              </tr>
+            </tfoot>
+          </table>
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm min-w-[1150px]">
-          <thead>
-            <tr className="border-b border-neutral-200">
-              <th className={`${thClass} w-[90px]`}>Fecha</th>
-              <th className={`${thClass} w-[120px]`}>Nombre</th>
-              {diasArmado >= 1 && (
-                <th className={`${thClass} w-[85px]`}>
-                  Arm 1 ({fechaArmado1.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })})
-                </th>
-              )}
-              {diasArmado >= 2 && (
-                <th className={`${thClass} w-[85px]`}>
-                  Arm 2 ({fechaArmado2.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })})
-                </th>
-              )}
-              <th className={`${thClass} w-[75px]`}>
-                Guard {fechaGuardia.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })}
-              </th>
-              <th className={`${thClass} w-[85px]`}>
-                Des. evento {fechaDesarmeEvento.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })}
-              </th>
-              <th className={`${thClass} w-[85px]`}>
-                Des. depo {fechaDesarmeDepo.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })}
-              </th>
-              <th className={`${thClass} w-[90px]`}>Total</th>
-              {puedeVerColumnasPago && (
-                <>
-                  <th className={`${thClass} w-[75px]`}>Anticipo</th>
-                  <th className={`${thClass} w-[85px]`}>Transfer.</th>
-                  <th className={`${thClass} w-[90px]`}>Efectivo</th>
-                </>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {utilerosUnicos.map((utilero, i) => {
-              const total = getTotal(utilero.id);
-              const ue = getUtileroEnEvento(utilero.id);
-              const efectivo = getEfectivoAPagar(utilero.id);
-
-              return (
-                <tr key={utilero.id} className="border-b border-neutral-100">
-                  <td className={tdClass(i)}>
-                    {fechaEvento.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" })}
-                  </td>
-                  <td className={`${tdClass(i)} font-medium text-neutral-900`}>{utilero.nombre}</td>
-                  {diasArmado >= 1 && (
-                    <td className={tdClass(i)}>
-                      {editingCell?.utileroId === utilero.id && editingCell?.tipo === "ARMADO_1" ? (
-                        <input
-                          type="number"
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          onBlur={() => {
-                            const v = parseFloat(editValue);
-                            if (!isNaN(v)) saveMonto(utilero.id, "ARMADO_1", v);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              const v = parseFloat(editValue);
-                              if (!isNaN(v)) saveMonto(utilero.id, "ARMADO_1", v);
-                            }
-                          }}
-                          className="w-20 px-2 py-1 border rounded text-neutral-900 text-right"
-                          autoFocus
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (puedeEditarMontosTarea) {
-                              setEditingCell({ utileroId: utilero.id, tipo: "ARMADO_1" });
-                              setEditValue(String(getMonto(utilero.id, "ARMADO_1") || getMonto(utilero.id, "ARMADO") || ""));
-                            }
-                          }}
-                          className={`text-left w-full ${puedeEditarMontosTarea ? "hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer" : ""}`}
-                        >
-                          ${formatMonto(getMonto(utilero.id, "ARMADO_1") || getMonto(utilero.id, "ARMADO"))}
-                        </button>
-                      )}
-                    </td>
-                  )}
-                  {diasArmado >= 2 && (
-                    <td className={tdClass(i)}>
-                      {editingCell?.utileroId === utilero.id && editingCell?.tipo === "ARMADO_2" ? (
-                        <input
-                          type="number"
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          onBlur={() => {
-                            const v = parseFloat(editValue);
-                            if (!isNaN(v)) saveMonto(utilero.id, "ARMADO_2", v);
-                          }}
-                          className="w-20 px-2 py-1 border rounded text-neutral-900 text-right"
-                          autoFocus
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (puedeEditarMontosTarea) {
-                              setEditingCell({ utileroId: utilero.id, tipo: "ARMADO_2" });
-                              setEditValue(String(getMonto(utilero.id, "ARMADO_2") || ""));
-                            }
-                          }}
-                          className={`text-left w-full ${puedeEditarMontosTarea ? "hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer" : ""}`}
-                        >
-                          ${formatMonto(getMonto(utilero.id, "ARMADO_2"))}
-                        </button>
-                      )}
-                    </td>
-                  )}
-                  <td className={tdClass(i)}>
-                    {editingCell?.utileroId === utilero.id && editingCell?.tipo === "GUARDIA" ? (
-                      <input
-                        type="number"
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        onBlur={() => {
-                          const v = parseFloat(editValue);
-                          if (!isNaN(v)) saveMonto(utilero.id, "GUARDIA", v);
-                        }}
-                        className="w-20 px-2 py-1 border rounded text-neutral-900 text-right"
-                        autoFocus
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (puedeEditarMontosTarea) {
-                            setEditingCell({ utileroId: utilero.id, tipo: "GUARDIA" });
-                            setEditValue(String(getMonto(utilero.id, "GUARDIA") || ""));
-                          }
-                        }}
-                        className={`text-left w-full ${puedeEditarMontosTarea ? "hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer" : ""}`}
-                      >
-                        ${formatMonto(getMonto(utilero.id, "GUARDIA"))}
-                      </button>
-                    )}
-                  </td>
-                  <td className={tdClass(i)}>
-                    {editingCell?.utileroId === utilero.id && editingCell?.tipo === "DESARME_EVENTO" ? (
-                      <input
-                        type="number"
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        onBlur={() => {
-                          const v = parseFloat(editValue);
-                          if (!isNaN(v)) saveMonto(utilero.id, "DESARME_EVENTO", v);
-                        }}
-                        className="w-20 px-2 py-1 border rounded text-neutral-900 text-right"
-                        autoFocus
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (puedeEditarMontosTarea) {
-                            setEditingCell({ utileroId: utilero.id, tipo: "DESARME_EVENTO" });
-                            setEditValue(String(getMonto(utilero.id, "DESARME_EVENTO") || ""));
-                          }
-                        }}
-                        className={`text-left w-full ${puedeEditarMontosTarea ? "hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer" : ""}`}
-                      >
-                        ${formatMonto(getMonto(utilero.id, "DESARME_EVENTO"))}
-                      </button>
-                    )}
-                  </td>
-                  <td className={tdClass(i)}>
-                    {editingCell?.utileroId === utilero.id && editingCell?.tipo === "DESARME_DEPO" ? (
-                      <input
-                        type="number"
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        onBlur={() => {
-                          const v = parseFloat(editValue);
-                          if (!isNaN(v)) saveMonto(utilero.id, "DESARME_DEPO", v);
-                        }}
-                        className="w-20 px-2 py-1 border rounded text-neutral-900 text-right"
-                        autoFocus
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (puedeEditarMontosTarea) {
-                            setEditingCell({ utileroId: utilero.id, tipo: "DESARME_DEPO" });
-                            setEditValue(String(getMonto(utilero.id, "DESARME_DEPO") || ""));
-                          }
-                        }}
-                        className={`text-left w-full ${puedeEditarMontosTarea ? "hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer" : ""}`}
-                      >
-                        ${formatMonto(getMonto(utilero.id, "DESARME_DEPO"))}
-                      </button>
-                    )}
-                  </td>
-                  <td className={`${tdClass(i)} font-semibold text-neutral-900`}>
-                    ${formatMonto(total)}
-                  </td>
-                  {puedeVerColumnasPago && (
-                    <>
-                      <td className={tdPagoClass(i)}>
-                        {editingPago?.utileroId === utilero.id && editingPago?.field === "anticipo" ? (
-                          <div className="flex gap-1">
-                            <input
-                              type="number"
-                              value={editValue}
-                              onChange={(e) => setEditValue(e.target.value)}
-                              onBlur={() => {
-                                const v = parseFloat(editValue);
-                                if (!isNaN(v)) savePago(utilero.id, v, ue?.montoTransferencia ?? null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  const v = parseFloat(editValue);
-                                  if (!isNaN(v)) savePago(utilero.id, v, ue?.montoTransferencia ?? null);
-                                }
-                              }}
-                              className="w-20 px-2 py-1 border rounded text-neutral-900"
-                              autoFocus
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPago({ utileroId: utilero.id, field: "anticipo", utileroEnEventoId: ue?.id });
-                              setEditValue(String(ue?.anticipo ?? ""));
-                            }}
-                            className="text-left w-full hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer"
-                          >
-                            ${formatMonto(ue?.anticipo ?? 0)}
-                          </button>
-                        )}
-                      </td>
-                      <td className={tdPagoClass(i)}>
-                        {editingPago?.utileroId === utilero.id && editingPago?.field === "transferencia" ? (
-                          <div className="flex gap-1">
-                            <input
-                              type="number"
-                              value={editValue}
-                              onChange={(e) => setEditValue(e.target.value)}
-                              onBlur={() => {
-                                const v = parseFloat(editValue);
-                                if (!isNaN(v)) savePago(utilero.id, ue?.anticipo ?? 0, v);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  const v = parseFloat(editValue);
-                                  if (!isNaN(v)) savePago(utilero.id, ue?.anticipo ?? 0, v);
-                                }
-                              }}
-                              className="w-24 px-2 py-1 border rounded text-neutral-900"
-                              autoFocus
-                            />
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPago({ utileroId: utilero.id, field: "transferencia", utileroEnEventoId: ue?.id });
-                              setEditValue(String(ue?.montoTransferencia ?? ""));
-                            }}
-                            className="text-left w-full hover:bg-neutral-100 rounded px-1 -mx-1 cursor-pointer"
-                          >
-                            ${formatMonto(ue?.montoTransferencia ?? 0)}
-                          </button>
-                        )}
-                      </td>
-                      <td className={tdPagoClass(i)}>
-                        <span className="font-medium">${formatMonto(efectivo)}</span>
-                      </td>
-                    </>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {utilerosUnicos.length === 0 && (
-        <p className="py-12 text-center text-neutral-500">
-          No hay utileros cargados. Agregá tareas con el formulario de arriba.
-        </p>
-      )}
-
-      {loading && (
-        <div className="absolute inset-0 bg-white/50 flex items-center justify-center">
-          <LoadingSpinner className="h-8 w-8" />
+      {guardando && (
+        <div className="absolute inset-0 flex items-center justify-center bg-white/50" aria-hidden>
+          <LoadingSpinner className="h-6 w-6" />
         </div>
       )}
-    </div>
+    </section>
+  );
+}
+
+/** Monto que se edita en el lugar. Guarda con Enter o al salir; Escape cancela. */
+function CeldaMonto({
+  valor,
+  editable,
+  etiqueta,
+  onGuardar,
+  onError,
+}: {
+  valor: number;
+  editable: boolean;
+  etiqueta: string;
+  onGuardar: (montoNormalizado: string) => void;
+  onError: (mensaje: string) => void;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState("");
+
+  if (!editando) {
+    const contenido = valor ? fmt(valor) : <span className="text-neutral-300">—</span>;
+    return editable ? (
+      <button
+        type="button"
+        aria-label={`Editar ${etiqueta}`}
+        onClick={() => {
+          setTexto(valor ? formatMontoInput(String(valor)) : "");
+          setEditando(true);
+        }}
+        className="planilla-celda"
+      >
+        {contenido}
+      </button>
+    ) : (
+      <span className="tabular-nums">{contenido}</span>
+    );
+  }
+
+  function confirmar() {
+    setEditando(false);
+    const limpio = texto.trim();
+    const normalizado = limpio === "" ? "0" : /^0+([.,]0+)?$/.test(limpio) ? "0" : normalizarMontoAr(limpio);
+    if (normalizado === null) {
+      onError(`${etiqueta}: el monto no es válido.`);
+      return;
+    }
+    if (Number(normalizado) === valor) return;
+    onGuardar(normalizado);
+  }
+
+  return (
+    <input
+      autoFocus
+      aria-label={etiqueta}
+      inputMode="decimal"
+      value={texto}
+      onChange={(e) => setTexto(e.target.value)}
+      onBlur={confirmar}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+        if (e.key === "Escape") setEditando(false);
+      }}
+      className="planilla-input"
+    />
   );
 }

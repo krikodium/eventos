@@ -16,11 +16,13 @@ type Props = {
   pagos: number;
   utileros: number;
   cajaChica: number;
+  palette?: "finance";
 };
 
 const FILLS = ["#171717", "#525252", "#a3a3a3", "#d4d4d4"];
 
-export function DashboardCharts({ ingresos, pagos, utileros, cajaChica }: Props) {
+export function DashboardCharts({ ingresos, pagos, utileros, cajaChica, palette = "finance" }: Props) {
+  const fills = palette === "finance" ? ["#625ce4", "#9690ed", "#bbb7f4", "#dedbf9"] : FILLS;
   const data = [
     { name: "Ingresos", value: ingresos },
     { name: "Proveedores", value: pagos },
@@ -69,7 +71,7 @@ export function DashboardCharts({ ingresos, pagos, utileros, cajaChica }: Props)
           />
           <Bar dataKey="value" radius={[0, 3, 3, 0]} barSize={20}>
             {data.map((_, i) => (
-              <Cell key={i} fill={FILLS[i % FILLS.length]} />
+              <Cell key={i} fill={fills[i % fills.length]} />
             ))}
           </Bar>
         </BarChart>

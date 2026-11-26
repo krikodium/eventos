@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { validarProveedor } from "@/lib/proveedores-validacion";
 
 export async function GET() {
   const session = await auth();
@@ -28,19 +29,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
   try {
-    const body = await req.json();
-    const { nombre, rubroId, contacto, cuit, razonSocial } = body;
-    if (!nombre || !rubroId) {
-      return NextResponse.json({ error: "Faltan nombre o rubro" }, { status: 400 });
-    }
+    const body = await req.json().catch(() => ({}));
+    const v = validarProveedor(body, { parcial: false });
+    if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+    const rubro = await prisma.rubro.findUnique({ where: { id: v.datos.rubroId }, select: { id: true } });
+    if (!rubro) return NextResponse.json({ error: "El rubro no existe" }, { status: 400 });
     const proveedor = await prisma.proveedorEvento.create({
       data: {
-        nombre,
-        rubroId,
-        contacto: contacto || null,
-        cuit: cuit || null,
-        razonSocial: razonSocial || null,
+        nombre: v.datos.nombre!,
+        rubroId: v.datos.rubroId!,
+        contacto: v.datos.contacto ?? null,
+        cuit: v.datos.cuit ?? null,
+        razonSocial: v.datos.razonSocial ?? null,
       },
+      include: { rubro: true },
     });
     return NextResponse.json(proveedor);
   } catch (err) {

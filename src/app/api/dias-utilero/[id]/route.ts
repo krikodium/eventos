@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseDias, parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 
 export async function PATCH(
   req: Request,
@@ -20,27 +21,35 @@ export async function PATCH(
       if (!perm.planillaUtilerosEditarTareas) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.monto = parseFloat(monto);
+      const m = parseMontoNoNegativo(monto);
+      if (m === null) return NextResponse.json({ error: "Monto inválido" }, { status: 400 });
+      data.monto = m;
     }
     if (dias != null && dias !== "") {
       if (!perm.planillaUtilerosEditarTareas) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.dias = parseFloat(dias);
+      const d = parseDias(dias);
+      if (d === null) {
+        return NextResponse.json({ error: "Los días deben ser mayores a cero (de a medio día)" }, { status: 400 });
+      }
+      data.dias = d;
     }
     if (montoTransferencia !== undefined) {
       if (!perm.planillaUtilerosVerPagosDetalle) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.montoTransferencia =
-        montoTransferencia === null || montoTransferencia === "" ? null : parseFloat(montoTransferencia);
+      const t = parseMontoOpcional(montoTransferencia);
+      if (!t.ok) return NextResponse.json({ error: "Monto de transferencia inválido" }, { status: 400 });
+      data.montoTransferencia = t.valor;
     }
     if (montoEfectivo !== undefined) {
       if (!perm.planillaUtilerosVerPagosDetalle) {
         return NextResponse.json({ error: "No autorizado" }, { status: 403 });
       }
-      data.montoEfectivo =
-        montoEfectivo === null || montoEfectivo === "" ? null : parseFloat(montoEfectivo);
+      const e = parseMontoOpcional(montoEfectivo);
+      if (!e.ok) return NextResponse.json({ error: "Monto en efectivo inválido" }, { status: 400 });
+      data.montoEfectivo = e.valor;
     }
 
     if (Object.keys(data).length === 0) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EstadoEventoBadge } from "@/components/ui/estado-badge";
+import { EliminarPresupuesto } from "./eliminar-presupuesto";
 
 type EventoConPresupuestos = {
   id: string;
@@ -38,9 +39,11 @@ function fechaCorta(value: Date): string {
 export function PresupuestosLanding({
   eventos,
   libres,
+  puedeEliminar = false,
 }: {
   eventos: EventoConPresupuestos[];
   libres: PresupuestoLibre[];
+  puedeEliminar?: boolean;
 }) {
   return (
     <div className="space-y-10">
@@ -129,7 +132,7 @@ export function PresupuestosLanding({
                   <th>Nº</th>
                   <th>Creado</th>
                   <th className="text-right">Total</th>
-                  <th></th>
+                  <th className="text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -150,12 +153,15 @@ export function PresupuestosLanding({
                       {money(p.total)}
                     </td>
                     <td className="text-right">
+                      <div className="flex items-start justify-end gap-3">
                       <Link
                         href={`/presupuestos/${p.id}`}
-                        className="whitespace-nowrap text-xs font-semibold text-accent-600 hover:text-accent-900"
+                        className="inline-flex min-h-9 items-center whitespace-nowrap text-xs font-semibold text-accent-600 hover:text-accent-900"
                       >
                         Abrir →
                       </Link>
+                      {puedeEliminar && <EliminarPresupuesto id={p.id} nombre={p.evento} />}
+                      </div>
                     </td>
                   </tr>
                 ))}

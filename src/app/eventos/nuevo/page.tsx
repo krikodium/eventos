@@ -9,10 +9,10 @@ export default async function NuevoEventoPage() {
   if (!session?.user || session.user.role !== "ADMIN") redirect("/");
 
   return (
-    <div className="min-h-screen bg-neutral-50">
+    <div className="min-h-screen bg-background">
       <Navbar />
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <PageHeader eyebrow="Eventos" title="Crear nuevo evento" description="Definí la información comercial y operativa inicial. Después vas a poder completar costos, equipo y movimientos." status="Nuevo registro" />
+        <PageHeader eyebrow="Eventos" title="Crear nuevo evento" description="Datos generales y comerciales. Al crearlo vas directo al evento para cargarle cobros, pagos y utileros." />
         <EventoForm />
       </main>
     </div>

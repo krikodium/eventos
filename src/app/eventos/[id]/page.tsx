@@ -1,3 +1,5 @@
+import { AgendaProveedores } from "@/components/dashboard/agenda-proveedores";
+import { agendaEvento } from "@/lib/agenda-proveedores";
 import { auth } from "@/lib/auth";
 import { redirect, notFound } from "next/navigation";
 import { Navbar } from "@/components/layout/navbar";
@@ -7,18 +9,22 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { EventoDetalle } from "@/components/eventos/evento-detalle";
 import { CargaRapida, type TipoMov } from "@/components/eventos/carga-rapida";
+import { proximoNumeroDePago } from "@/lib/ingresos";
 import { SeccionesNav, type ItemSeccion, type SeccionId } from "@/components/eventos/secciones-nav";
 import { CabeceraFinanciera, PresupuestosDelEvento } from "@/components/eventos/resumen-evento";
 import { ResumenGastosEvento } from "@/components/eventos/resumen-gastos-evento";
 import { FichaEvento, EstadoDePagos } from "@/components/eventos/detalles-estado-pagos";
 import { DetallesEventoBasico } from "@/components/eventos/detalles-evento-basico";
-import { totalMovimientosProveedor, esMovimientoPago } from "@/lib/pagos-proveedor-utils";
+import { esMovimientoPago } from "@/lib/pagos-proveedor-utils";
+import { fetchCompromisosResumenForEventoRaw } from "@/lib/pago-proveedor-raw";
+import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
+import { saldosCajaPorMoneda } from "@/lib/saldos-caja";
 import {
-  fetchCompromisosResumenForEventoRaw,
-  fetchPagosMovimientoParaGraficoRaw,
-  sumMovimientosProveedorEventoRaw,
-} from "@/lib/pago-proveedor-raw";
-import { cajaSentidoEsEgreso, sumaEgresosCajaChicaEnArs } from "@/lib/caja-chica-pesos";
+  montoMovimientoEnArs,
+  restarImportesArsSeguro,
+  sumarImportesArsSeguro,
+  sumarMovimientosEnArs,
+} from "@/lib/cartera-eventos";
 
 const SECCIONES: SeccionId[] = ["resumen", "cobros", "pagos", "utileros", "caja"];
 
@@ -27,13 +33,13 @@ export default async function EventoPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ s?: string }>;
+  searchParams: Promise<{ s?: string; compromiso?: string }>;
 }) {
   const session = await auth();
   if (!session?.user?.permisos) redirect("/login");
 
   const { id } = await params;
-  const { s } = await searchParams;
+  const { s, compromiso } = await searchParams;
   const pedida: SeccionId = SECCIONES.includes(s as SeccionId) ? (s as SeccionId) : "resumen";
 
   const evento = await prisma.evento.findUnique({
@@ -55,11 +61,19 @@ export default async function EventoPage({
   const [proveedoresCarga, utilerosCarga, presupuestos] = await Promise.all([
     prisma.proveedorEvento.findMany({
       orderBy: { nombre: "asc" },
-      select: { id: true, nombre: true, rubroId: true },
+      select: { id: true, nombre: true, rubroId: true, rubro: { select: { nombre: true } } },
     }),
     prisma.utilero.findMany({
       orderBy: { nombre: "asc" },
-      select: { id: true, nombre: true, tarifaPorDia: true },
+      select: {
+        id: true,
+        nombre: true,
+        tarifaPorDia: true,
+        tarifaArmado: true,
+        tarifaDesarmeEvento: true,
+        tarifaDesarmeDepo: true,
+        tarifaGuardia: true,
+      },
     }),
     prisma.presupuesto
       .findMany({
@@ -71,24 +85,53 @@ export default async function EventoPage({
   ]);
 
   const compromisosResumen = await fetchCompromisosResumenForEventoRaw(id);
-  const pagosGrafRaw = await fetchPagosMovimientoParaGraficoRaw(id);
-  const pagosParaGrafico =
-    pagosGrafRaw.length > 0 ? pagosGrafRaw : evento.pagosProveedores.filter(esMovimientoPago);
 
-  const totalIngresos = evento.ingresos.reduce((sum, i) => sum + i.monto, 0);
-  const totalPagosRaw = await sumMovimientosProveedorEventoRaw(id);
-  const totalPagos =
-    totalPagosRaw !== null ? totalPagosRaw : totalMovimientosProveedor(evento.pagosProveedores);
-  const totalUtileros = evento.diasUtileros.reduce((sum, d) => sum + d.monto, 0);
-  const totalCajaChicaAgg = sumaEgresosCajaChicaEnArs(evento.cajaChica, evento.tipoCambioUsd);
-  const totalCajaChica =
-    totalCajaChicaAgg === "FALTA_TC"
-      ? evento.cajaChica
-          .filter((c) => cajaSentidoEsEgreso(c.sentido))
-          .reduce((sum, c) => sum + c.monto, 0)
-      : totalCajaChicaAgg;
-  const totalEgresos = totalPagos + totalUtileros + totalCajaChica;
-  const balance = totalIngresos - totalEgresos;
+  // TC para precargar pagos en USD: el último usado en este evento, si no el
+  // de respaldo del evento, si no el último cargado en cualquier evento.
+  const ultimoTcEvento = [...evento.ingresos, ...evento.pagosProveedores, ...evento.cajaChica]
+    .filter((m) => m.tipoCambio && m.tipoCambio > 0)
+    .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())[0]?.tipoCambio;
+  const tcSugerido =
+    ultimoTcEvento ??
+    evento.tipoCambioUsd ??
+    (
+      await prisma.pagoProveedor.findFirst({
+        where: { tipoCambio: { gt: 0 } },
+        orderBy: { fecha: "desc" },
+        select: { tipoCambio: true },
+      })
+    )?.tipoCambio ??
+    null;
+  // El gráfico de gastos recibe todo en ARS. Lo que está en USD sin TC no se
+  // puede graficar junto al resto y se informa aparte.
+  const enArs = <T extends { monto: number; metodoPago: string; tipoCambio: number | null }>(filas: T[]) =>
+    filas.flatMap((f) => {
+      const ars = montoMovimientoEnArs(f, evento.tipoCambioUsd);
+      return ars === null ? [] : [{ ...f, monto: ars }];
+    });
+  const pagosMov = evento.pagosProveedores.filter(esMovimientoPago);
+  const pagosParaGrafico = enArs(pagosMov);
+  const cajaParaGrafico = enArs(evento.cajaChica);
+  const sinTcGrafico =
+    pagosMov.length - pagosParaGrafico.length + (evento.cajaChica.length - cajaParaGrafico.length);
+
+  // Todo se lleva a ARS con el TC del evento antes de sumar. Antes se sumaban
+  // montos USD y ARS como si fueran la misma moneda.
+  const tc = evento.tipoCambioUsd;
+  const ingresosArs = sumarMovimientosEnArs(evento.ingresos, tc);
+  const pagosArs = sumarMovimientosEnArs(evento.pagosProveedores.filter(esMovimientoPago), tc);
+  const cajaArs = sumarMovimientosEnArs(
+    evento.cajaChica.filter((c) => cajaSentidoEsEgreso(c.sentido)),
+    tc
+  );
+  const totalIngresos = ingresosArs.totalArs;
+  const totalUtileros = sumarImportesArsSeguro(evento.diasUtileros.map((d) => d.monto));
+  const totalEgresos = sumarImportesArsSeguro([pagosArs.totalArs, totalUtileros, cajaArs.totalArs]);
+  const balance = restarImportesArsSeguro(totalIngresos, totalEgresos);
+  const movimientosUsdSinTc =
+    ingresosArs.movimientosUsdSinTipoCambio +
+    pagosArs.movimientosUsdSinTipoCambio +
+    cajaArs.movimientosUsdSinTipoCambio;
 
   // Qué secciones ve este usuario, según sus permisos.
   const verCobros = permisos.eventoVerTabIngresos;
@@ -112,13 +155,13 @@ export default async function EventoPage({
   // Si la sección pedida no está permitida, cae al detalle.
   const activa = items.some((i) => i.id === pedida) ? pedida : "resumen";
 
-  // El panel de carga muestra solo el tipo de la sección donde estás.
-  const tiposPorSeccion: Record<SeccionId, TipoMov[]> = {
-    resumen: [],
-    cobros: isAdmin ? ["INGRESO"] : [],
-    pagos: isAdmin || permisos.registrarPagosProveedorMovimiento ? ["PROVEEDOR"] : [],
-    utileros: isAdmin || permisos.planillaUtilerosAgregar ? ["UTILERO"] : [],
-    caja: isAdmin || permisos.cajaChicaVer ? ["CAJA"] : [],
+  // Cada sección carga su propio tipo de movimiento; null = sin permiso de alta.
+  const tiposPorSeccion: Record<SeccionId, TipoMov | null> = {
+    resumen: null,
+    cobros: isAdmin ? "INGRESO" : null,
+    pagos: isAdmin || permisos.registrarPagosProveedorMovimiento ? "PROVEEDOR" : null,
+    utileros: isAdmin || permisos.planillaUtilerosAgregar ? "UTILERO" : null,
+    caja: isAdmin || permisos.cajaChicaVer ? "CAJA" : null,
   };
 
   const fichaEvento = {
@@ -179,18 +222,27 @@ export default async function EventoPage({
 
         <SeccionesNav items={items} activa={activa} />
 
-        {tiposPorSeccion[activa].length > 0 && (
+        {activa === "pagos" && (permisos.verMovimientosProveedorDetalle || permisos.registrarPagosProveedorMovimiento) && (
+          <AgendaProveedores eventos={[agendaEvento(evento)]} puedeEditar={permisos.cargaCompromisosProveedor} puedePagar={permisos.registrarPagosProveedorMovimiento} enEvento />
+        )}
+        {tiposPorSeccion[activa] && (
           <CargaRapida
+            key={`${activa}-${compromiso ?? ""}`}
+            compromisoInicial={compromiso}
             eventoId={evento.id}
-            proveedores={proveedoresCarga}
-            utileros={utilerosCarga}
-            compromisos={compromisosResumen.map((c) => ({
-              id: c.id,
-              etiqueta: `${c.proveedorNombre} · $${c.montoTotal.toLocaleString("es-AR")}`,
+            tipo={tiposPorSeccion[activa]}
+            proveedores={proveedoresCarga.map((p) => ({
+              id: p.id,
+              nombre: p.nombre,
+              rubroId: p.rubroId,
+              rubroNombre: p.rubro.nombre,
             }))}
+            utileros={utilerosCarga}
+            compromisos={compromisosResumen}
             nombreUsuario={session.user.name ?? session.user.email ?? ""}
-            permitidos={tiposPorSeccion[activa]}
             puedeCargarCompromiso={isAdmin || permisos.cargaCompromisosProveedor}
+            proximoPago={proximoNumeroDePago(evento.ingresos)}
+            tcSugerido={tcSugerido}
           />
         )}
 
@@ -202,6 +254,7 @@ export default async function EventoPage({
                 cobrado={totalIngresos}
                 egresos={totalEgresos}
                 balance={balance}
+                movimientosUsdSinTc={movimientosUsdSinTc}
               />
             )}
 
@@ -218,6 +271,7 @@ export default async function EventoPage({
                       viaticosArmado: evento.viaticosArmado,
                     }}
                     ingresos={evento.ingresos}
+                    tipoCambioUsd={evento.tipoCambioUsd}
                     mostrarResumen={!permisos.eventoVerResumenTarjetas}
                 />
               ) : (
@@ -236,6 +290,7 @@ export default async function EventoPage({
                       viaticosArmado: evento.viaticosArmado,
                     }}
                     ingresos={evento.ingresos}
+                    tipoCambioUsd={evento.tipoCambioUsd}
                     mostrarResumen={!permisos.eventoVerResumenTarjetas}
                   />
                 )}
@@ -247,7 +302,8 @@ export default async function EventoPage({
               <ResumenGastosEvento
                 pagos={pagosParaGrafico}
                 diasUtileros={evento.diasUtileros}
-                cajaChica={evento.cajaChica}
+                cajaChica={cajaParaGrafico}
+                movimientosSinTc={sinTcGrafico}
               />
             )}
           </div>
@@ -256,6 +312,8 @@ export default async function EventoPage({
             evento={evento}
             permisos={permisos}
             compromisosResumen={compromisosResumen}
+            proveedores={proveedoresCarga.map((p) => ({ id: p.id, nombre: p.nombre, rubroNombre: p.rubro.nombre }))}
+            saldosCaja={saldosCajaPorMoneda(evento.cajaChica)}
             isAdmin={isAdmin}
             seccion={activa}
           />

@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { fechaDesdeInput } from "@/lib/fechas";
 
 function isPrismaTableError(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
@@ -94,6 +95,11 @@ export async function POST(req: Request) {
       );
     }
 
+    const fechaPresupuesto = fechaDesdeInput(fecha);
+    if (!fechaPresupuesto) {
+      return NextResponse.json({ error: "La fecha del presupuesto no es válida" }, { status: 400 });
+    }
+
     // Solo aceptamos el vínculo si el evento existe: evita FK huérfanas.
     const eventoVinculado =
       typeof eventoId === "string" && eventoId
@@ -106,7 +112,7 @@ export async function POST(req: Request) {
         empresa: empresa || null,
         cliente,
         evento,
-        fecha: new Date(fecha),
+        fecha: fechaPresupuesto,
         validez: Number(validez) > 0 ? Number(validez) : 15,
         presupuestoNro: presupuestoNro || null,
         formaPago: formaPago || null,

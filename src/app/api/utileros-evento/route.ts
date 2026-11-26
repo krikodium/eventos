@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { parseMontoOpcional } from "@/lib/metodos-pago";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -15,10 +16,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Faltan eventoId o utileroId" }, { status: 400 });
     }
 
+    const ant = parseMontoOpcional(anticipo);
+    const transf = parseMontoOpcional(montoTransferencia);
+    const efect = parseMontoOpcional(montoEfectivo);
+    if (!ant.ok || !transf.ok || !efect.ok) {
+      return NextResponse.json({ error: "Algún monto no es válido" }, { status: 400 });
+    }
     const data = {
-      anticipo: anticipo != null ? parseFloat(anticipo) : 0,
-      montoTransferencia: montoTransferencia != null && montoTransferencia !== "" ? parseFloat(montoTransferencia) : null,
-      montoEfectivo: montoEfectivo != null && montoEfectivo !== "" ? parseFloat(montoEfectivo) : null,
+      anticipo: ant.valor ?? 0,
+      montoTransferencia: transf.valor ?? null,
+      montoEfectivo: efect.valor ?? null,
     };
 
     const existing = await prisma.utileroEnEvento.findUnique({

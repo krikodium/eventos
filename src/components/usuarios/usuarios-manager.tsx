@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SectionHeading } from "@/components/layout/section-heading";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   PERMISO_KEYS,
   permisosLabels,
@@ -47,6 +48,7 @@ function fechaExpiracion(value: string) {
 
 export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
   const router = useRouter();
+  const [confirmar, dialogo] = useConfirm();
   const [form, setForm] = useState({ email: "", name: "", role: "EMPLEADO" });
   const [perfilNuevo, setPerfilNuevo] = useState<"estandar" | "operativo">("estandar");
   const [loading, setLoading] = useState(false);
@@ -94,9 +96,12 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
   async function generarNuevoAcceso(usuario: Usuario) {
     if (usuario.esActual) return;
     if (usuario.estado === "ACTIVO") {
-      const confirmed = window.confirm(
-        `Se cerrará el acceso anterior de ${usuario.name || usuario.email} y deberá elegir una contraseña nueva. ¿Continuar?`
-      );
+      const confirmed = await confirmar({
+        titulo: "¿Generar una clave temporal nueva?",
+        detalle: `Se cierra el acceso actual de ${usuario.name || usuario.email} y va a tener que elegir una contraseña nueva.`,
+        confirmar: "Generar clave",
+        peligro: true,
+      });
       if (!confirmed) return;
     }
 
@@ -173,6 +178,7 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
 
   return (
     <>
+      {dialogo}
       <div className="grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)] xl:items-start">
         <section className="space-y-3 xl:sticky xl:top-20">
           <SectionHeading eyebrow="Nuevo acceso" title="Crear usuario" description="Genera una clave temporal visible una sola vez, sin depender del correo." />
@@ -180,15 +186,15 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label htmlFor="nuevo-nombre" className="mb-1 block text-sm font-medium text-neutral-700">Nombre</label>
-                <input id="nuevo-nombre" type="text" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="off" className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100" />
+                <input id="nuevo-nombre" type="text" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required autoComplete="off" className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-accent-600 focus:ring-4 focus:ring-neutral-100" />
               </div>
               <div>
                 <label htmlFor="nuevo-email" className="mb-1 block text-sm font-medium text-neutral-700">Email</label>
-                <input id="nuevo-email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required autoComplete="off" className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100" />
+                <input id="nuevo-email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required autoComplete="off" className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-accent-600 focus:ring-4 focus:ring-neutral-100" />
               </div>
               <div>
                 <label htmlFor="nuevo-rol" className="mb-1 block text-sm font-medium text-neutral-700">Rol</label>
-                <select id="nuevo-rol" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100">
+                <select id="nuevo-rol" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-accent-600 focus:ring-4 focus:ring-neutral-100">
                   <option value="EMPLEADO">Empleado</option>
                   <option value="ADMIN">Administrador</option>
                 </select>
@@ -196,14 +202,14 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
               {form.role !== "ADMIN" && (
                 <div>
                   <label htmlFor="nuevo-perfil" className="mb-1 block text-sm font-medium text-neutral-700">Perfil inicial</label>
-                  <select id="nuevo-perfil" value={perfilNuevo} onChange={(event) => setPerfilNuevo(event.target.value as "estandar" | "operativo")} className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-neutral-500 focus:ring-4 focus:ring-neutral-100">
+                  <select id="nuevo-perfil" value={perfilNuevo} onChange={(event) => setPerfilNuevo(event.target.value as "estandar" | "operativo")} className="w-full rounded-lg border border-neutral-200 bg-white px-4 py-2 text-neutral-900 outline-none focus:border-accent-600 focus:ring-4 focus:ring-neutral-100">
                     <option value="estandar">Estándar</option>
                     <option value="operativo">Operativo de eventos</option>
                   </select>
                 </div>
               )}
               {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-              <button type="submit" disabled={loading} className="w-full rounded-xl bg-neutral-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="submit" disabled={loading} className="w-full rounded-xl bg-accent-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-700 disabled:cursor-not-allowed disabled:opacity-50">
                 {loading ? "Generando acceso..." : "Crear y generar clave"}
               </button>
             </form>
@@ -266,7 +272,7 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
                               ))}
                             </div>
                             <div className="mt-4 flex flex-wrap gap-2">
-                              <button type="button" disabled={guardandoPermisos} onClick={() => guardarPermisos(usuario.id)} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Guardar permisos</button>
+                              <button type="button" disabled={guardandoPermisos} onClick={() => guardarPermisos(usuario.id)} className="rounded-lg bg-accent-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Guardar permisos</button>
                               <button type="button" onClick={() => setPermEdit({ ...PRESET_OPERATIVO_EVENTOS })} className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700">Aplicar perfil operativo</button>
                             </div>
                           </td>
@@ -302,7 +308,7 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
                 Vence el {fechaExpiracion(accesoVisible.expiraAt)}. El usuario debe ingresar en <strong>/activar</strong> y elegir su contraseña personal.
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <button ref={copiarButtonRef} type="button" onClick={copiarAcceso} className="rounded-xl bg-neutral-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-neutral-800">{copiado ? "Datos copiados" : "Copiar datos de acceso"}</button>
+                <button ref={copiarButtonRef} type="button" onClick={copiarAcceso} className="rounded-xl bg-accent-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-accent-700">{copiado ? "Datos copiados" : "Copiar datos de acceso"}</button>
                 <button type="button" onClick={() => setAccesoVisible(null)} className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-sm font-semibold text-neutral-700 transition hover:bg-neutral-50">Ya guardé la clave</button>
               </div>
             </div>
