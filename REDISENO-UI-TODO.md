@@ -11,8 +11,15 @@ estados o alertas reales.
 - [x] Unificar `input`, `select`, `textarea`, fechas y checkboxes.
 - [x] Definir estados hover, foco, error, disabled y controles compactos.
 - [x] Unificar radios, bordes, sombras y densidad de superficies.
-- [ ] Migrar confirmaciones destructivas nativas a diálogos propios.
-- [ ] Consolidar botones y menús de acciones en componentes reutilizables.
+- [ ] Migrar confirmaciones destructivas nativas a diálogos propios (`useConfirm` ya usa `Dialog`).
+- [x] Consolidar botones y menús de acciones en componentes reutilizables (`Button`, `IconButton`, `ActionMenu`).
+- [x] Superficie única `.surface` (alias: `.card`, `.panel`, `.finance-card`, `.registro`).
+- [x] Ancho único de página (`AppShell` / `--app-max-w`) sin `!important`.
+- [x] Foco visible fuerte en todos los controles y gris de ayuda con contraste AA.
+- [x] Skeletons planos y neutros con la geometría de la página real.
+- [x] Navegación mobile con estado activo, menú "Más" (administración y cerrar sesión) y links de 44px.
+- [x] Componentes base: `Dialog`, `EmptyState`, `KpiBand`, `Alert`, `Field`, `.table-stack`. Guía en `docs/sistema-ui.md`.
+- [ ] Migrar páginas a `AppShell` y retirar las clases `@deprecated` (cada sesión de área).
 
 ## 1. Inicio
 

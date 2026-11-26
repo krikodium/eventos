@@ -4,9 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { LogoMark } from "@/components/ui/logo";
+import { IconButton } from "@/components/ui/button";
+import { ActionMenu } from "@/components/ui/action-menu";
 import { puedeVerFinanzas } from "@/lib/acceso-finanzas";
 
+/**
+ * Navegación principal.
+ * - Escritorio (≥ lg): sidebar fijo de --app-sidebar-w con grupos, usuario y cerrar sesión.
+ * - Mobile: barra superior pegajosa de --app-header-h con los accesos principales
+ *   (scroll horizontal) y un menú "Más" con administración, usuario y cerrar sesión.
+ * Las barras pegajosas de cada página usan `.sticky-below-header` para quedar debajo.
+ */
+
 type IconName = "inicio" | "eventos" | "presupuestos" | "caja" | "proveedores" | "utileros" | "reportes" | "usuarios";
+
+type NavItem = { href: string; label: string; icon: IconName; exact?: boolean };
 
 function NavIcon({ name }: { name: IconName }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -22,79 +34,119 @@ function NavIcon({ name }: { name: IconName }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]">{paths[name]}</svg>;
 }
 
-function NavLink({ href, label, icon, exact = false }: { href: string; label: string; icon: IconName; exact?: boolean }) {
-  const pathname = usePathname();
-  const active = exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
-  return (
-    <Link href={href} aria-current={active ? "page" : undefined} className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-surface-active text-accent-700" : "text-neutral-500 hover:bg-white/70 hover:text-neutral-900"}`}>
-      <span className={active ? "text-accent-600" : "text-neutral-400 transition group-hover:text-neutral-600"}><NavIcon name={icon} /></span>
-      <span>{label}</span>
+function isActive(pathname: string, item: NavItem) {
+  return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
 
+function SidebarLink({ item, pathname }: { item: NavItem; pathname: string }) {
+  const active = isActive(pathname, item);
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      className={`group flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${active ? "bg-surface-active text-accent-700" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`}
+    >
+      <span className={active ? "text-accent-600" : "text-neutral-400 transition-colors group-hover:text-neutral-600"}><NavIcon name={item.icon} /></span>
+      <span>{item.label}</span>
     </Link>
   );
 }
 
+function LogoutIcon() {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>;
+}
+
 export function Navbar() {
+  const pathname = usePathname();
   const { data: session } = useSession();
   const isAdmin = session?.user?.role === "ADMIN";
   const permisos = session?.user?.permisos;
   const verFinanzas = puedeVerFinanzas(session?.user);
+  const nombre = session?.user?.name || "Usuario";
+  const rol = isAdmin ? "Administrador" : "Empleado";
   const initials = (session?.user?.name || session?.user?.email || "U").split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+  const salir = () => signOut({ callbackUrl: "/login" });
+
+  const principal: NavItem[] = [
+    { href: "/", label: "Inicio", icon: "inicio", exact: true },
+    { href: "/eventos", label: "Eventos", icon: "eventos" },
+    ...(isAdmin || permisos?.navPresupuestos ? [{ href: "/presupuestos", label: "Presupuestos", icon: "presupuestos" as const }] : []),
+    ...(isAdmin || permisos?.cajaChicaVer ? [{ href: "/caja-chica", label: "Caja chica", icon: "caja" as const }] : []),
+    ...(verFinanzas ? [{ href: "/finanzas", label: "Finanzas", icon: "reportes" as const }] : []),
+  ];
+  const administracion: NavItem[] = isAdmin
+    ? [
+        { href: "/proveedores", label: "Proveedores", icon: "proveedores" },
+        { href: "/utileros", label: "Utileros", icon: "utileros" },
+        { href: "/usuarios", label: "Usuarios", icon: "usuarios" },
+      ]
+    : [];
+  const adminActivo = administracion.some((item) => isActive(pathname, item));
 
   return (
     <>
-      <aside className="app-sidebar fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-border-subtle bg-surface-sidebar text-neutral-800 lg:flex">
-        <div className="flex h-20 items-center gap-3 border-b border-neutral-100 px-5">
+      <aside className="app-sidebar fixed inset-y-0 left-0 z-40 hidden w-[var(--app-sidebar-w)] flex-col border-r border-border-subtle bg-surface-sidebar text-neutral-800 lg:flex">
+        <Link href="/" className="flex h-20 items-center gap-3 border-b border-neutral-100 px-5">
           <LogoMark className="h-9 w-9 shrink-0 text-neutral-900" />
-          <div><p className="text-sm font-semibold tracking-[0.16em] text-neutral-900">CARADONTI</p><p className="mt-0.5 text-[11px] text-neutral-500">Gestión de eventos</p></div>
-        </div>
+          <span><span className="block text-sm font-semibold tracking-[0.16em] text-neutral-900">CARADONTI</span><span className="mt-0.5 block text-[11px] text-neutral-500">Gestión de eventos</span></span>
+        </Link>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-5">
-          <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-400">Principal</p>
-          <div className="space-y-1">
-            <NavLink href="/" label="Inicio" icon="inicio" exact />
-            <NavLink href="/eventos" label="Eventos" icon="eventos" />
-            {(isAdmin || permisos?.navPresupuestos) ? <NavLink href="/presupuestos" label="Presupuestos" icon="presupuestos" /> : null}
-            {(isAdmin || permisos?.cajaChicaVer) ? <NavLink href="/caja-chica" label="Caja chica" icon="caja" /> : null}
-            {verFinanzas ? <NavLink href="/finanzas" label="Finanzas" icon="reportes" /> : null}
+        <nav aria-label="Principal" className="flex-1 overflow-y-auto px-3 py-5">
+          <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-500">Principal</p>
+          <div className="space-y-0.5">
+            {principal.map((item) => <SidebarLink key={item.href} item={item} pathname={pathname} />)}
           </div>
-          {isAdmin ? <>
+          {administracion.length > 0 ? <>
             <div className="my-5 border-t border-neutral-100" />
-            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-neutral-400">Administración</p>
-            <div className="space-y-1">
-              <NavLink href="/proveedores" label="Proveedores" icon="proveedores" />
-              <NavLink href="/utileros" label="Utileros" icon="utileros" />
-              <NavLink href="/usuarios" label="Usuarios" icon="usuarios" />
+            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-500">Administración</p>
+            <div className="space-y-0.5">
+              {administracion.map((item) => <SidebarLink key={item.href} item={item} pathname={pathname} />)}
             </div>
           </> : null}
         </nav>
 
         <div className="border-t border-neutral-100 p-3">
           <div className="flex items-center gap-3 rounded-xl bg-surface-muted p-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700">{initials}</span>
-            <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-neutral-900">{session?.user?.name || "Usuario"}</p><p className="mt-0.5 text-[10px] uppercase tracking-wide text-neutral-400">{isAdmin ? "Administrador" : "Operador"}</p></div>
-            <button onClick={() => signOut({ callbackUrl: "/login" })} aria-label="Cerrar sesión" title="Cerrar sesión" className="rounded-lg p-2 text-neutral-400 transition hover:bg-neutral-200 hover:text-neutral-700">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="M10 17l5-5-5-5M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /></svg>
-            </button>
+            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700">{initials}</span>
+            <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-semibold text-neutral-900">{nombre}</p><p className="mt-0.5 text-xs text-neutral-500">{rol}</p></div>
+            <IconButton label="Cerrar sesión" onClick={salir}><LogoutIcon /></IconButton>
           </div>
         </div>
       </aside>
 
-      <nav className="sticky top-0 z-30 w-full border-b border-border-subtle bg-surface-muted/95 backdrop-blur lg:hidden">
-        <div className="flex h-14 items-center gap-3 px-4">
-          <LogoMark className="h-7 w-7 shrink-0 text-neutral-900" />
-          <div className="scroll-x-limpio min-w-0 flex-1 overflow-x-auto">
-            <div className="flex w-max items-center gap-1">
-              <Link href="/" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Inicio</Link>
-              <Link href="/eventos" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Eventos</Link>
-              {(isAdmin || permisos?.navPresupuestos) ? <Link href="/presupuestos" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Presupuestos</Link> : null}
-              {(isAdmin || permisos?.cajaChicaVer) ? <Link href="/caja-chica" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Caja chica</Link> : null}
-              {verFinanzas ? <Link href="/finanzas" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Finanzas</Link> : null}
-              {isAdmin ? <><Link href="/proveedores" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Proveedores</Link><Link href="/utileros" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Utileros</Link><Link href="/usuarios" className="rounded-lg px-3 py-2 text-xs font-semibold text-neutral-600">Usuarios</Link></> : null}
+      <header className="sticky top-0 z-40 w-full border-b border-border-subtle bg-surface-muted/95 backdrop-blur lg:hidden" style={{ height: "var(--app-header-h)" }}>
+        <div className="flex h-full items-center gap-1 pl-3 pr-2">
+          <LogoMark className="mx-1.5 h-7 w-7 shrink-0 text-neutral-900" />
+          <nav aria-label="Principal" className="scroll-x-limpio min-w-0 flex-1 overflow-x-auto">
+            <div className="flex w-max items-center gap-0.5 py-1">
+              {principal.map((item) => {
+                const active = isActive(pathname, item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`inline-flex min-h-11 items-center rounded-xl px-3 text-[13px] font-semibold transition-colors ${active ? "bg-surface-active text-accent-700" : "text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900"}`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
             </div>
-          </div>
+          </nav>
+          <ActionMenu
+            label="Más opciones"
+            trigger={<>Más<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="m7 10 5 5 5-5" /></svg></>}
+            triggerClassName={`inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-3 text-[13px] font-semibold transition-colors ${adminActivo ? "bg-surface-active text-accent-700" : "text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900"}`}
+            header={<><p className="truncate text-[13px] font-semibold text-neutral-900">{nombre}</p><p className="text-xs text-neutral-500">{rol}</p></>}
+            items={[
+              ...administracion.map((item) => ({ label: item.label, href: item.href, current: isActive(pathname, item), icon: <NavIcon name={item.icon} /> })),
+              ...(administracion.length > 0 ? [{ type: "separator" as const }] : []),
+              { label: "Cerrar sesión", onSelect: salir, icon: <LogoutIcon /> },
+            ]}
+          />
         </div>
-      </nav>
+      </header>
     </>
   );
 }
