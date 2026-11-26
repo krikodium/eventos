@@ -1,138 +1,156 @@
-import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { fechaDesdeInput } from "@/lib/fechas";
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { errorJson, exigirAdmin, idValido, leerObjeto } from "@/lib/presupuestos/api";
+import { validarCabecera } from "@/lib/presupuestos/cabecera";
+import { registrarAuditoria } from "@/lib/presupuestos/auditoria";
+import { bloquearPresupuesto, totalesDePresupuesto } from "@/lib/presupuestos/totales";
+import { tieneItemsPendientes } from "@/lib/presupuestos/legado";
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  }
-  if (session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
+type Ctx = { params: Promise<{ id: string }> };
 
-  // Impide que otra web dispare una eliminación usando la sesión del navegador.
-  if (req.headers.get("origin") !== new URL(req.url).origin) {
-    return NextResponse.json({ error: "Origen no autorizado" }, { status: 403 });
-  }
+const CAMPOS_CABECERA = {
+  id: true,
+  eventoId: true,
+  evento: true,
+  cliente: true,
+  empresa: true,
+  fecha: true,
+  validez: true,
+  presupuestoNro: true,
+  formaPago: true,
+  totalArs: true,
+  totalUsd: true,
+  items: true,
+  itemsConvertidosAt: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export async function GET(req: Request, { params }: Ctx) {
+  const guarda = await exigirAdmin(req);
+  if (!guarda.ok) return guarda.respuesta;
 
   const { id } = await params;
-  if (!id || id.length > 128) {
-    return NextResponse.json({ error: "Identificador inválido" }, { status: 400 });
-  }
+  if (!idValido(id)) return errorJson("Identificador inválido", 400);
 
   try {
-    const presupuesto = await prisma.presupuesto.findUnique({
-      where: { id },
-      select: { eventoId: true },
+    const p = await prisma.presupuesto.findUnique({ where: { id }, select: CAMPOS_CABECERA });
+    if (!p) return errorJson("Presupuesto no encontrado", 404);
+    const { items, itemsConvertidosAt, totalArs, totalUsd, ...resto } = p;
+    return NextResponse.json({
+      ...resto,
+      totales: totalesDePresupuesto({ totalArs, totalUsd }),
+      pendienteConversion: tieneItemsPendientes({ items, itemsConvertidosAt }),
     });
-    if (!presupuesto) {
-      return NextResponse.json({ error: "Presupuesto no encontrado" }, { status: 404 });
-    }
-    if (presupuesto.eventoId !== null) {
-      return NextResponse.json({ error: "No se puede eliminar un presupuesto vinculado a un evento" }, { status: 409 });
+  } catch (err) {
+    console.error("GET /api/presupuestos/[id]:", err);
+    return errorJson("No se pudo obtener el presupuesto", 500);
+  }
+}
+
+/** Edita la cabecera. Los importes no se aceptan acá: salen de las líneas. */
+export async function PUT(req: Request, { params }: Ctx) {
+  const guarda = await exigirAdmin(req, { escritura: true });
+  if (!guarda.ok) return guarda.respuesta;
+
+  const { id } = await params;
+  if (!idValido(id)) return errorJson("Identificador inválido", 400);
+
+  const body = await leerObjeto(req);
+  if (!body) return errorJson("Pedido inválido", 400);
+
+  const validacion = validarCabecera(body, { parcial: true });
+  if (!validacion.ok) return errorJson(validacion.error, 400);
+  if (Object.keys(validacion.datos).length === 0) return errorJson("No hay cambios para guardar", 400);
+
+  try {
+    const actualizado = await prisma.$transaction(async (tx) => {
+      if (!(await bloquearPresupuesto(tx, id))) return null;
+      const antes = await tx.presupuesto.findUnique({
+        where: { id },
+        select: {
+          evento: true,
+          cliente: true,
+          empresa: true,
+          fecha: true,
+          validez: true,
+          presupuestoNro: true,
+          formaPago: true,
+        },
+      });
+      const despues = await tx.presupuesto.update({
+        where: { id },
+        data: validacion.datos,
+        select: CAMPOS_CABECERA,
+      });
+      await registrarAuditoria(tx, {
+        presupuestoId: id,
+        usuarioId: guarda.session.user.id,
+        accion: "presupuesto.editado",
+        detalle: { antes, cambios: validacion.datos },
+      });
+      return despues;
+    });
+
+    if (!actualizado) return errorJson("Presupuesto no encontrado", 404);
+
+    revalidatePath("/presupuestos");
+    revalidatePath(`/presupuestos/${id}`);
+    const { items, itemsConvertidosAt, totalArs, totalUsd, ...resto } = actualizado;
+    return NextResponse.json({
+      ...resto,
+      totales: totalesDePresupuesto({ totalArs, totalUsd }),
+      pendienteConversion: tieneItemsPendientes({ items, itemsConvertidosAt }),
+    });
+  } catch (err) {
+    console.error("PUT /api/presupuestos/[id]:", err);
+    return errorJson("No se pudo actualizar el presupuesto", 500);
+  }
+}
+
+export async function DELETE(req: Request, { params }: Ctx) {
+  const guarda = await exigirAdmin(req, { escritura: true });
+  if (!guarda.ok) return guarda.respuesta;
+
+  const { id } = await params;
+  if (!idValido(id)) return errorJson("Identificador inválido", 400);
+
+  try {
+    const resultado = await prisma.$transaction(async (tx) => {
+      if (!(await bloquearPresupuesto(tx, id))) return "no-existe" as const;
+      const p = await tx.presupuesto.findUnique({
+        where: { id },
+        select: { eventoId: true, evento: true, cliente: true, presupuestoNro: true, totalArs: true, totalUsd: true },
+      });
+      if (!p) return "no-existe" as const;
+      if (p.eventoId !== null) return "vinculado" as const;
+
+      // Las relaciones Cascade eliminan sectores y líneas en la misma operación.
+      await tx.presupuesto.delete({ where: { id } });
+      await registrarAuditoria(tx, {
+        presupuestoId: id,
+        usuarioId: guarda.session.user.id,
+        accion: "presupuesto.eliminado",
+        detalle: {
+          evento: p.evento,
+          cliente: p.cliente,
+          presupuestoNro: p.presupuestoNro,
+          totales: totalesDePresupuesto(p),
+        },
+      });
+      return "ok" as const;
+    });
+
+    if (resultado === "no-existe") return errorJson("Presupuesto no encontrado", 404);
+    if (resultado === "vinculado") {
+      return errorJson("No se puede eliminar un presupuesto vinculado a un evento", 409);
     }
 
-    // La condición se repite en la escritura para cubrir una vinculación concurrente.
-    // Las relaciones Cascade eliminan sectores y líneas en la misma operación.
-    const resultado = await prisma.presupuesto.deleteMany({ where: { id, eventoId: null } });
-    if (resultado.count === 0) {
-      return NextResponse.json({ error: "El presupuesto cambió o ya fue eliminado. Actualizá la lista." }, { status: 409 });
-    }
-
-    console.info(JSON.stringify({
-      accion: "presupuesto.eliminado",
-      presupuestoId: id,
-      usuarioId: session.user.id,
-      fecha: new Date().toISOString(),
-    }));
     revalidatePath("/presupuestos");
     return NextResponse.json({ ok: true });
   } catch (err) {
-    console.error("Error al eliminar presupuesto", err);
-    return NextResponse.json({ error: "No se pudo eliminar el presupuesto" }, { status: 500 });
-  }
-}
-
-export async function GET(
-  _req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await auth();
-  if (!session?.user?.permisos) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  const isAdmin = session.user.role === "ADMIN";
-  if (!isAdmin && !session.user.permisos.navPresupuestos) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
-
-  try {
-    const { id } = await params;
-    const presupuesto = await prisma.presupuesto.findUnique({ where: { id } });
-    if (!presupuesto) return NextResponse.json({ error: "Presupuesto no encontrado" }, { status: 404 });
-    return NextResponse.json(presupuesto);
-  } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al obtener presupuesto" }, { status: 500 });
-  }
-}
-
-export async function PUT(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
-
-  try {
-    const { id } = await params;
-    const body = await req.json();
-    const {
-      empresa, cliente, evento, fecha, validez, presupuestoNro, formaPago,
-      total, items, estadoEvento,
-      honorariosTipo, honorariosMonto, honorariosConcepto,
-      cargasSocialesPct, impuestosPct,
-    } = body;
-
-    const fechaPresupuesto = fecha !== undefined ? fechaDesdeInput(fecha) : undefined;
-    if (fechaPresupuesto === null) {
-      return NextResponse.json({ error: "La fecha del presupuesto no es válida" }, { status: 400 });
-    }
-
-    const presupuesto = await prisma.presupuesto.update({
-      where: { id },
-      data: {
-        ...(empresa !== undefined && { empresa: empresa || null }),
-        ...(cliente !== undefined && { cliente }),
-        ...(evento !== undefined && { evento }),
-        ...(fechaPresupuesto && { fecha: fechaPresupuesto }),
-        ...(validez !== undefined && { validez: Number(validez) > 0 ? Number(validez) : 15 }),
-        ...(presupuestoNro !== undefined && { presupuestoNro: presupuestoNro || null }),
-        ...(formaPago !== undefined && { formaPago: formaPago || null }),
-        ...(total !== undefined && { total: Number(total) || 0 }),
-        ...(items !== undefined && Array.isArray(items) && { items }),
-        ...(estadoEvento !== undefined && {
-          estadoEvento: ["BORRADOR", "CONFIRMADO", "EN_CURSO"].includes(estadoEvento)
-            ? estadoEvento
-            : "BORRADOR",
-        }),
-        ...(honorariosTipo !== undefined && { honorariosTipo: honorariosTipo === "FIJO" ? "FIJO" : "PORCENTAJE" }),
-        ...(honorariosMonto !== undefined && { honorariosMonto: Number(honorariosMonto) || 0 }),
-        ...(honorariosConcepto !== undefined && { honorariosConcepto: honorariosConcepto || "Honorarios HC" }),
-        ...(cargasSocialesPct !== undefined && { cargasSocialesPct: Number(cargasSocialesPct) || 0 }),
-        ...(impuestosPct !== undefined && { impuestosPct: Number(impuestosPct) || 0 }),
-      },
-    });
-
-    return NextResponse.json(presupuesto);
-  } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al actualizar presupuesto" }, { status: 500 });
+    console.error("DELETE /api/presupuestos/[id]:", err);
+    return errorJson("No se pudo eliminar el presupuesto", 500);
   }
 }

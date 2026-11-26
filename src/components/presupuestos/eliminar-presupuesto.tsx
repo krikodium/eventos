@@ -14,7 +14,7 @@ export function EliminarPresupuesto({ id, nombre }: { id: string; nombre: string
     if (eliminando) return;
     const si = await confirmar({
       titulo: `¿Eliminar el presupuesto de “${nombre}”?`,
-      detalle: "También se eliminan sus sectores y líneas. No se puede deshacer.",
+      detalle: "También se eliminan sus sectores y líneas. Queda registrado en la auditoría, pero no se puede deshacer.",
       confirmar: "Eliminar",
       peligro: true,
     });
@@ -43,14 +43,14 @@ export function EliminarPresupuesto({ id, nombre }: { id: string; nombre: string
         onClick={eliminar}
         disabled={eliminando}
         aria-label={`Eliminar presupuesto de ${nombre}`}
-        className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-300 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50"
+        className="btn btn-sm text-rose-600 hover:bg-rose-50"
       >
         <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6m4-6v6" />
         </svg>
         {eliminando ? "Eliminando…" : "Eliminar"}
       </button>
-      {error && <p role="alert" className="max-w-64 text-xs text-red-600">{error}</p>}
+      {error && <p role="alert" className="max-w-64 text-xs text-rose-600">{error}</p>}
     </div>
   );
 }

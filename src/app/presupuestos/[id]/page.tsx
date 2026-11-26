@@ -6,29 +6,28 @@ import { PageHeader } from "@/components/layout/page-header";
 import { prisma } from "@/lib/prisma";
 import { EditorSectores, type SectorDTO } from "@/components/presupuestos/editor-sectores";
 import { PanelEstadoPagos } from "@/components/presupuestos/panel-estado-pagos";
+import { CabeceraPresupuesto } from "@/components/presupuestos/cabecera-presupuesto";
+import { LegadoSoloLectura } from "@/components/presupuestos/legado-solo-lectura";
 import type { LineaParaPago, PagoRegistrado } from "@/lib/presupuestos/estado-pagos";
 import type { Moneda } from "@/lib/presupuestos/canal-pago";
+import { tieneItemsPendientes } from "@/lib/presupuestos/legado";
+import { totalesDePresupuesto } from "@/lib/presupuestos/totales";
+import { idValido } from "@/lib/presupuestos/api";
 import { ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
+import { monedaDeMetodo } from "@/lib/montos-input";
 
-/** ARS/USD del método de pago del movimiento (EFECTIVO_USD, TRANSF_ARS, …). */
-function monedaDeMetodo(metodo: string): Moneda {
-  return metodo.endsWith("_USD") ? "USD" : "ARS";
-}
-
-export default async function PresupuestoDetallePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function PresupuestoDetallePage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user?.permisos) redirect("/login");
-  if (session.user.role !== "ADMIN") redirect("/presupuestos");
+  if (session.user.role !== "ADMIN") redirect("/eventos");
 
   const { id } = await params;
+  if (!idValido(id)) notFound();
 
   const presupuesto = await prisma.presupuesto.findUnique({
     where: { id },
     include: {
+      eventoRef: { select: { id: true, nombre: true, estado: true } },
       sectores: {
         orderBy: { orden: "asc" },
         include: {
@@ -42,25 +41,31 @@ export default async function PresupuestoDetallePage({
   });
   if (!presupuesto) notFound();
 
-  const proveedores = await prisma.proveedorEvento.findMany({
-    orderBy: { nombre: "asc" },
-    select: { id: true, nombre: true },
-  });
+  const pendienteConversion = tieneItemsPendientes(presupuesto);
+  const totales = totalesDePresupuesto(presupuesto);
 
-  // Lo pagado sale de los movimientos del evento vinculado. Sin evento todavía
-  // no hay plata girada, así que el panel muestra todo pendiente.
-  let pagos: PagoRegistrado[] = [];
-  if (presupuesto.eventoId) {
-    const movimientos = await prisma.pagoProveedor.findMany({
-      where: { eventoId: presupuesto.eventoId, rol: ROL_MOVIMIENTO },
-      select: { proveedorId: true, monto: true, metodoPago: true },
-    });
-    pagos = movimientos.map((m) => ({
-      proveedorId: m.proveedorId,
-      monto: m.monto,
-      moneda: monedaDeMetodo(m.metodoPago),
-    }));
-  }
+  const [proveedores, otrasVersiones, movimientos] = await Promise.all([
+    pendienteConversion
+      ? Promise.resolve([])
+      : prisma.proveedorEvento.findMany({ orderBy: { nombre: "asc" }, select: { id: true, nombre: true } }),
+    presupuesto.eventoId
+      ? prisma.presupuesto.count({ where: { eventoId: presupuesto.eventoId, id: { not: id } } })
+      : Promise.resolve(0),
+    // Lo pagado sale de los movimientos del evento vinculado. Sin evento
+    // todavía no hay plata girada: el panel muestra todo pendiente.
+    presupuesto.eventoId
+      ? prisma.pagoProveedor.findMany({
+          where: { eventoId: presupuesto.eventoId, rol: ROL_MOVIMIENTO },
+          select: { proveedorId: true, monto: true, metodoPago: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const pagos: PagoRegistrado[] = movimientos.map((m) => ({
+    proveedorId: m.proveedorId,
+    monto: m.monto,
+    moneda: monedaDeMetodo(m.metodoPago),
+  }));
 
   const sectores: SectorDTO[] = presupuesto.sectores.map((s) => ({
     id: s.id,
@@ -95,7 +100,7 @@ export default async function PresupuestoDetallePage({
       sectorElegido: s.elegido,
       cantidad: l.cantidad,
       costoUnitario: l.costoUnitario,
-      moneda: l.moneda as Moneda,
+      moneda: (l.moneda === "USD" ? "USD" : "ARS") as Moneda,
       canalPago: l.canalPago,
       proveedorId: l.proveedorId,
       proveedorNombre: l.proveedor?.nombre ?? null,
@@ -103,34 +108,71 @@ export default async function PresupuestoDetallePage({
     }))
   );
 
+  const cabecera = {
+    id: presupuesto.id,
+    evento: presupuesto.evento,
+    cliente: presupuesto.cliente,
+    empresa: presupuesto.empresa,
+    fecha: presupuesto.fecha.toISOString().slice(0, 10),
+    validez: presupuesto.validez,
+    presupuestoNro: presupuesto.presupuestoNro,
+    formaPago: presupuesto.formaPago,
+  };
+
+  const evento = presupuesto.eventoRef;
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
       <main className="mx-auto max-w-[1480px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <nav className="mb-4 flex items-center gap-2 text-sm text-neutral-500">
-          <Link href="/presupuestos" className="transition-colors hover:text-neutral-900">
-            Presupuestos
-          </Link>
-          <span className="text-neutral-300">/</span>
-          <span className="truncate font-medium text-neutral-900">{presupuesto.evento}</span>
-        </nav>
-
         <PageHeader
-          eyebrow="Comercial"
+          eyebrow={presupuesto.presupuestoNro ? `Presupuesto Nº ${presupuesto.presupuestoNro}` : "Presupuesto"}
           title={presupuesto.evento}
-          description={`${presupuesto.cliente}${
-            presupuesto.presupuestoNro ? ` · Presupuesto Nº ${presupuesto.presupuestoNro}` : ""
-          }`}
-          status={presupuesto.eventoId ? "Vinculado a evento" : "Sin evento"}
+          description={
+            evento
+              ? `Versión del evento ${evento.nombre}${otrasVersiones ? ` · hay ${otrasVersiones} versión${otrasVersiones === 1 ? "" : "es"} más` : ""}.`
+              : `Presupuesto libre para ${presupuesto.cliente}: todavía no tiene evento.`
+          }
+          status={pendienteConversion ? "Pendiente de conversión" : evento ? "Vinculado a evento" : "Sin evento"}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Link href="/presupuestos" className="btn btn-secondary btn-sm">
+                ← Presupuestos
+              </Link>
+              {evento && (
+                <Link href={`/presupuestos/nuevo?eventoId=${evento.id}`} className="btn btn-ghost btn-sm">
+                  Nueva versión
+                </Link>
+              )}
+            </div>
+          }
         />
 
         <div className="space-y-6">
-          <EditorSectores
-            presupuestoId={presupuesto.id}
-            sectoresIniciales={sectores}
-            proveedores={proveedores}
-          />
-          <PanelEstadoPagos lineas={lineasParaPago} pagos={pagos} />
+          <CabeceraPresupuesto presupuesto={cabecera} evento={evento} pendienteConversion={pendienteConversion} />
+
+          {pendienteConversion ? (
+            <LegadoSoloLectura presupuestoId={presupuesto.id} legado={presupuesto} />
+          ) : (
+            <>
+              <EditorSectores
+                presupuestoId={presupuesto.id}
+                sectoresIniciales={sectores}
+                proveedores={proveedores}
+                totalesIniciales={totales}
+                cabecera={{
+                  evento: cabecera.evento,
+                  cliente: cabecera.cliente,
+                  empresa: cabecera.empresa,
+                  fecha: cabecera.fecha,
+                  validez: cabecera.validez,
+                  presupuestoNro: cabecera.presupuestoNro,
+                  formaPago: cabecera.formaPago,
+                }}
+              />
+              {lineasParaPago.length > 0 && <PanelEstadoPagos lineas={lineasParaPago} pagos={pagos} />}
+            </>
+          )}
         </div>
       </main>
     </div>
