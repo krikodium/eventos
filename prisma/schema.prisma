@@ -33,6 +33,8 @@ model EventosUsuario {
   accesoTemporalIntentos       Int             @default(0)
   accesoTemporalBloqueadoHasta DateTime?
   authVersion                  Int             @default(0)
+  /// false = desactivado: no puede iniciar sesión y su sesión vigente se corta.
+  activo                       Boolean         @default(true)
   createdAt                    DateTime        @default(now())
   updatedAt                    DateTime        @updatedAt
 }
@@ -235,11 +237,14 @@ model UtileroEnEvento {
   evento              Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   utileroId           String
   utilero             Utilero  @relation(fields: [utileroId], references: [id])
+  /// Anticipo, transferencia y efectivo están SIEMPRE en ARS (como las tarifas).
   anticipo            Float    @default(0)
   montoTransferencia  Float?
-  metodoTransferencia String? // TRANSF_ARS | TRANSF_USD
+  /// Siempre "TRANSF_ARS" cuando hay montoTransferencia (lo fija la API). No se admite USD.
+  metodoTransferencia String?
   montoEfectivo       Float?
-  metodoEfectivo      String? // EFECTIVO_ARS | EFECTIVO_USD
+  /// Siempre "EFECTIVO_ARS" cuando hay montoEfectivo (lo fija la API). No se admite USD.
+  metodoEfectivo      String?
   createdAt           DateTime @default(now())
 
   @@unique([eventoId, utileroId])
@@ -289,4 +294,37 @@ model PagoProveedorAuditoria {
   detalle   String
   createdAt DateTime @default(now())
   @@index([pagoId])
+}
+
+/// Marca de migraciones SQL de datos que se aplican una sola vez
+/// (ver prisma/eventos-migration-backend-permisos.sql). Declarada acá para que
+/// el schema coincida con la base; la app no la usa.
+model MigracionAplicada {
+  nombre     String   @id
+  aplicadaAt DateTime @default(now())
+
+  @@map("_MigracionAplicada")
+}
+
+/// Historial de cambios de Ingreso, CajaChicaEvento, DiaUtilero, UtileroEnEvento,
+/// Evento (tipo de cambio, etc.) y EventosUsuario (rol, activo, permisos).
+/// Los pagos a proveedores siguen en PagoProveedorAuditoria.
+/// Sin FK: el historial se conserva aunque se elimine el registro original.
+/// Se escribe SIEMPRE dentro de la misma transacción que el cambio.
+model RegistroAuditoria {
+  id        String   @id @default(cuid())
+  /// INGRESO | CAJA_CHICA | DIA_UTILERO | UTILERO_EVENTO | EVENTO | USUARIO
+  entidad   String
+  entidadId String
+  /// Evento afectado (null para cambios de usuarios).
+  eventoId  String?
+  usuarioId String
+  /// CREAR | EDITAR | ELIMINAR
+  accion    String
+  /// JSON con { anterior, nuevo } o la fila completa.
+  detalle   String
+  createdAt DateTime @default(now())
+
+  @@index([entidad, entidadId])
+  @@index([eventoId])
 }

@@ -132,6 +132,9 @@ export async function GET(req: NextRequest) {
           metodoPago: p.metodoPago,
           numeroFactura: p.numeroFactura,
           monto: p.monto,
+          // TC propio del pago (null = usa el del evento). Antes no se mandaba
+          // y el Excel convertía los pagos USD con el TC del evento.
+          tipoCambio: p.tipoCambio,
         })),
         utileros: utileros.map((u) => ({
           eventoId: u.eventoId,

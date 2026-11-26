@@ -1,48 +1,84 @@
-import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { registrarAuditoria } from "@/lib/auditoria";
+import { ErrorNegocio, leerBodyObjeto, respuestaError, soloCampos } from "@/lib/errores-api";
 import { parseMontoOpcional } from "@/lib/metodos-pago";
+import { exigirPermiso, sesionApi } from "@/lib/sesion-api";
+import { metodosPagoUtilero } from "@/lib/utileros-evento";
 
+/**
+ * Pagos a un utilero en un evento: anticipo, transferencia y efectivo. SIEMPRE ARS.
+ * Permiso: admin o `planillaUtilerosRegistrarPagos` (ver no alcanza para escribir).
+ *
+ * Si ya existe la fila (evento, utilero), solo se tocan los campos presentes
+ * en el body: antes un POST con un solo campo borraba los otros dos.
+ */
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.permisos?.planillaUtilerosVerPagosDetalle) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
-
   try {
-    const body = await req.json();
+    const s = await sesionApi();
+    exigirPermiso(s.isAdmin || s.permisos.planillaUtilerosRegistrarPagos, "No tenés permiso para registrar pagos a utileros");
+    const body = await leerBodyObjeto(req);
+    soloCampos(body, ["eventoId", "utileroId", "anticipo", "montoTransferencia", "montoEfectivo"]);
     const { eventoId, utileroId, anticipo, montoTransferencia, montoEfectivo } = body;
-    if (!eventoId || !utileroId) {
-      return NextResponse.json({ error: "Faltan eventoId o utileroId" }, { status: 400 });
+    if (typeof eventoId !== "string" || typeof utileroId !== "string" || !eventoId || !utileroId) {
+      throw new ErrorNegocio(400, "Faltan eventoId o utileroId");
     }
 
     const ant = parseMontoOpcional(anticipo);
     const transf = parseMontoOpcional(montoTransferencia);
     const efect = parseMontoOpcional(montoEfectivo);
-    if (!ant.ok || !transf.ok || !efect.ok) {
-      return NextResponse.json({ error: "Algún monto no es válido" }, { status: 400 });
-    }
-    const data = {
-      anticipo: ant.valor ?? 0,
-      montoTransferencia: transf.valor ?? null,
-      montoEfectivo: efect.valor ?? null,
-    };
+    if (!ant.ok || !transf.ok || !efect.ok) throw new ErrorNegocio(400, "Algún monto no es válido");
 
-    const existing = await prisma.utileroEnEvento.findUnique({
-      where: { eventoId_utileroId: { eventoId, utileroId } },
-    });
+    const [evento, utilero] = await Promise.all([
+      prisma.evento.findUnique({ where: { id: eventoId }, select: { id: true } }),
+      prisma.utilero.findUnique({ where: { id: utileroId }, select: { id: true } }),
+    ]);
+    if (!evento) throw new ErrorNegocio(404, "Evento no encontrado");
+    if (!utilero) throw new ErrorNegocio(404, "Utilero no encontrado");
 
-    const utileroEnEvento = existing
-      ? await prisma.utileroEnEvento.update({
-          where: { id: existing.id },
-          data,
-        })
-      : await prisma.utileroEnEvento.create({
-          data: { eventoId, utileroId, ...data },
+    const resultado = await prisma.$transaction(async (tx) => {
+      // Bloquea la fila si existe: dos cargas en paralelo (anticipo y efectivo)
+      // no se pisan. Si no existe y se crea en paralelo, el unique da 409.
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "UtileroEnEvento" WHERE "eventoId" = ${eventoId} AND "utileroId" = ${utileroId} FOR UPDATE`
+      );
+      const existing = await tx.utileroEnEvento.findUnique({
+        where: { eventoId_utileroId: { eventoId, utileroId } },
+      });
+      // El anticipo no admite null en la base: borrarlo es volverlo a cero.
+      const montos = {
+        anticipo: ant.valor !== undefined ? (ant.valor ?? 0) : (existing?.anticipo ?? 0),
+        montoTransferencia:
+          transf.valor !== undefined ? transf.valor : (existing?.montoTransferencia ?? null),
+        montoEfectivo: efect.valor !== undefined ? efect.valor : (existing?.montoEfectivo ?? null),
+      };
+      const data = { ...montos, ...metodosPagoUtilero(montos) };
+      if (existing) {
+        const actualizado = await tx.utileroEnEvento.update({ where: { id: existing.id }, data });
+        await registrarAuditoria(tx, {
+          entidad: "UTILERO_EVENTO",
+          entidadId: existing.id,
+          eventoId,
+          usuarioId: s.usuarioId,
+          accion: "EDITAR",
+          detalle: { anterior: existing, cambios: data },
         });
-    return NextResponse.json(utileroEnEvento);
+        return actualizado;
+      }
+      const creado = await tx.utileroEnEvento.create({ data: { eventoId, utileroId, ...data } });
+      await registrarAuditoria(tx, {
+        entidad: "UTILERO_EVENTO",
+        entidadId: creado.id,
+        eventoId,
+        usuarioId: s.usuarioId,
+        accion: "CREAR",
+        detalle: creado,
+      });
+      return creado;
+    });
+    return NextResponse.json(resultado);
   } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al guardar" }, { status: 500 });
+    return respuestaError(err, "POST utileros-evento", "Error al guardar el pago del utilero");
   }
 }

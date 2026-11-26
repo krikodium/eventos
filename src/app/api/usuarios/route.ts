@@ -2,6 +2,19 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { crearAccesoTemporal, normalizarEmail } from "@/lib/acceso-temporal";
+import { registrarAuditoria } from "@/lib/auditoria";
+import { PERMISO_KEYS } from "@/lib/permisos";
+
+/** Solo claves de permiso conocidas con valor booleano; el resto se descarta. */
+function sanearPermisos(raw: unknown): Record<string, boolean> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, boolean> = {};
+  for (const k of PERMISO_KEYS) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === "boolean") out[k] = v;
+  }
+  return out;
+}
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -27,9 +40,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "El email ya está registrado" }, { status: 400 });
     }
     const isAdmin = role === "ADMIN";
+    // Finanzas no viene con el rol: un admin nuevo arranca sin navReportes
+    // y otro admin se lo da explícitamente desde Usuarios.
+    const permisos = isAdmin ? { navReportes: false } : sanearPermisos(eventosPermisos);
 
     const acceso = await crearAccesoTemporal();
-    const user = await prisma.eventosUsuario.create({
+    const user = await prisma.$transaction(async (tx) => {
+      const creado = await tx.eventosUsuario.create({
       data: {
         email,
         name,
@@ -40,10 +57,18 @@ export async function POST(req: Request) {
         accesoTemporalIntentos: 0,
         accesoTemporalBloqueadoHasta: null,
         role: isAdmin ? "ADMIN" : "EMPLEADO",
-        ...(eventosPermisos && typeof eventosPermisos === "object" && !isAdmin
-          ? { eventosPermisos: eventosPermisos as object }
-          : {}),
+        ...(permisos ? { eventosPermisos: permisos } : {}),
       },
+      });
+      await registrarAuditoria(tx, {
+        entidad: "USUARIO",
+        entidadId: creado.id,
+        eventoId: null,
+        usuarioId: session.user.id,
+        accion: "CREAR",
+        detalle: { email: creado.email, role: creado.role, eventosPermisos: permisos },
+      });
+      return creado;
     });
 
     return NextResponse.json(

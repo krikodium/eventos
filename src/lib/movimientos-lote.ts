@@ -3,6 +3,7 @@ import { esTipoIngresoValido } from "./ingresos";
 import { fechaDesdeInput, validarFechaLimite } from "./fechas";
 import { CAJA_SENTIDO_EGRESO, CAJA_SENTIDO_INGRESO } from "./caja-chica-pesos";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "./pagos-proveedor-utils";
+import { TAREAS_UTILERO } from "./utileros-evento";
 
 /**
  * Validación de un lote de movimientos cargados de una sola vez.
@@ -65,15 +66,7 @@ export type ResultadoLote =
   | { ok: true; movimientos: MovimientoValidado[] }
   | { ok: false; fila: number; error: string };
 
-const TAREAS_VALIDAS = new Set([
-  "ARMADO",
-  "ARMADO_1",
-  "ARMADO_2",
-  "GUARDIA",
-  "EVENTO",
-  "DESARME_EVENTO",
-  "DESARME_DEPO",
-]);
+const TAREAS_VALIDAS = TAREAS_UTILERO;
 
 function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor.trim() : null;

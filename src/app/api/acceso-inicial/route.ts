@@ -37,10 +37,12 @@ export async function POST(req: Request) {
         accesoTemporalExpiraAt: true,
         accesoTemporalIntentos: true,
         accesoTemporalBloqueadoHasta: true,
+        activo: true,
       },
     });
 
-    if (!user?.accesoTemporalHash || !user.accesoTemporalExpiraAt) {
+    // Un usuario desactivado no puede activar su acceso (mismo error genérico).
+    if (!user?.accesoTemporalHash || !user.accesoTemporalExpiraAt || !user.activo) {
       await compare(claveTemporal, DUMMY_HASH);
       return NextResponse.json({ error: ERROR_GENERICO }, { status: 400 });
     }

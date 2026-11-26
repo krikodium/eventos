@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
-import { puedeVerFinanzas } from "@/lib/acceso-finanzas";
+import { puedeVerSeccion, seccionDeRuta } from "@/lib/permisos";
 
 export default auth((req) => {
   const isLoggedIn = !!req.auth;
@@ -17,21 +17,17 @@ export default auth((req) => {
     return Response.redirect(new URL("/", req.nextUrl));
   }
 
-  // Rutas solo para Admin
-  const adminOnlyPaths = ["/admin", "/usuarios", "/proveedores", "/utileros"];
-  const isAdminCreatePath = req.nextUrl.pathname === "/eventos/nuevo" || /^\/eventos\/[^/]+\/editar$/.test(req.nextUrl.pathname);
-  const isAdminPath = adminOnlyPaths.some((p) => req.nextUrl.pathname.startsWith(p)) || isAdminCreatePath;
-  const isAdmin = req.auth?.user?.role === "ADMIN";
-
-  if (isAdminPath && !isAdmin && isLoggedIn) {
-    return Response.redirect(new URL("/", req.nextUrl));
-  }
-
-  const isFinancePath = ["/finanzas", "/reportes"].some((path) =>
-    req.nextUrl.pathname.startsWith(path)
-  );
-  if (isFinancePath && isLoggedIn && !puedeVerFinanzas(req.auth?.user)) {
-    return Response.redirect(new URL("/", req.nextUrl));
+  if (isLoggedIn) {
+    // Mismo criterio que la navbar (seccionesVisibles). Los permisos de la
+    // sesión se recalculan contra la base en el callback jwt de auth.ts.
+    const seccion = seccionDeRuta(req.nextUrl.pathname);
+    const usuario = req.auth?.user;
+    const permitido =
+      seccion === null ||
+      (seccion === "soloAdmin" ? usuario?.role === "ADMIN" : puedeVerSeccion(usuario, seccion));
+    if (!permitido) {
+      return Response.redirect(new URL("/", req.nextUrl));
+    }
   }
 
   return NextResponse.next();
