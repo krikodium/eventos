@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { formatMonto, formatMontoInput, normalizarMontoAr } from "@/lib/montos-input";
+import { columnasTareas, fechaJornadaUtilero } from "@/lib/agenda-utileros";
+import { CERO, decimalEvento, importeEvento } from "@/lib/detalle-evento";
+import { monedaMovimientoRegistrado } from "@/lib/metodos-pago";
+import { formatMontoInput, normalizarMontoAr, type Moneda } from "@/lib/montos-input";
 
 /**
  * Planilla de utileros del evento: una fila por utilero, una columna por
@@ -29,6 +32,9 @@ type UtileroEnEvento = {
   anticipo: number;
   montoTransferencia: number | null;
   montoEfectivo: number | null;
+  metodoTransferencia?: string | null;
+  metodoEfectivo?: string | null;
+  utilero?: { id: string; nombre: string };
 };
 
 type Props = {
@@ -38,30 +44,38 @@ type Props = {
   diasUtileros: DiaUtilero[];
   utilerosEnEvento: UtileroEnEvento[];
   puedeEditarDiasArmado: boolean;
+  puedeAgregarTareas: boolean;
   puedeEditarMontosTarea: boolean;
   puedeVerColumnasPago: boolean;
+  puedeRegistrarEfectivo: boolean;
   onDiasArmadoChange?: (dias: number) => void;
 };
 
-type Columna = { tipo: string; label: string; offsetDias: number };
+type CampoPago = "anticipo" | "montoTransferencia" | "montoEfectivo";
 
-const fmt = (n: number) => formatMonto(n, "ARS");
+const columnasPago: { campo: CampoPago; label: string }[] = [
+  { campo: "anticipo", label: "Anticipo" },
+  { campo: "montoTransferencia", label: "Transferencia realizada" },
+  { campo: "montoEfectivo", label: "Efectivo entregado" },
+];
 
-function columnasTareas(diasArmado: number, presentes: Set<string>): Columna[] {
-  const armado: Columna[] =
-    diasArmado >= 2 || presentes.has("ARMADO_2")
-      ? [
-          { tipo: "ARMADO_1", label: "Armado 1", offsetDias: -2 },
-          { tipo: "ARMADO_2", label: "Armado 2", offsetDias: -1 },
-        ]
-      : [{ tipo: "ARMADO_1", label: "Armado", offsetDias: -1 }];
-  return [
-    ...armado,
-    { tipo: "GUARDIA", label: "Guardia", offsetDias: 0 },
-    { tipo: "EVENTO", label: "Día evento", offsetDias: 0 },
-    { tipo: "DESARME_EVENTO", label: "Des. evento", offsetDias: 1 },
-    { tipo: "DESARME_DEPO", label: "Des. depósito", offsetDias: 2 },
-  ];
+type Importe = ReturnType<typeof decimalEvento>;
+
+const fmt = (monto: number | Importe, moneda: Moneda = "ARS") =>
+  importeEvento(typeof monto === "number" ? decimalEvento(monto) : monto, moneda);
+
+/** Cada monto histórico se redondea a centavos antes de totalizar en su moneda. */
+function sumarMontos(montos: (number | Importe)[]): Importe {
+  return montos.reduce(
+    (suma: Importe, monto) => suma.plus(typeof monto === "number" ? decimalEvento(monto) : monto),
+    CERO,
+  );
+}
+
+function monedaPago(pago: UtileroEnEvento | undefined, campo: CampoPago): Moneda | null {
+  if (campo === "anticipo") return "ARS";
+  const metodo = campo === "montoTransferencia" ? pago?.metodoTransferencia : pago?.metodoEfectivo;
+  return metodo == null ? "ARS" : monedaMovimientoRegistrado(metodo);
 }
 
 async function enviar(url: string, method: string, body: unknown) {
@@ -81,8 +95,10 @@ export function PlanillaUtileros({
   diasUtileros,
   utilerosEnEvento,
   puedeEditarDiasArmado,
+  puedeAgregarTareas,
   puedeEditarMontosTarea,
   puedeVerColumnasPago,
+  puedeRegistrarEfectivo,
   onDiasArmadoChange,
 }: Props) {
   const router = useRouter();
@@ -90,25 +106,36 @@ export function PlanillaUtileros({
   const [error, setError] = useState("");
 
   const fechaEvento = new Date(fecha);
-  const diaRelativo = (offset: number) => {
-    const d = new Date(fechaEvento);
-    d.setDate(d.getDate() + offset);
-    return d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" });
-  };
+  const diaRelativo = (offset: number) => fechaJornadaUtilero(fechaEvento, offset)
+    .toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
 
   const columnas = columnasTareas(diasArmado, new Set(diasUtileros.map((d) => d.tipo ?? "EVENTO")));
-  const utileros = Array.from(new Map(diasUtileros.map((d) => [d.utileroId, d.utilero])).values()).sort((a, b) =>
-    a.nombre.localeCompare(b.nombre)
-  );
+  const utilerosPorId = new Map(diasUtileros.map((d) => [d.utileroId, d.utilero]));
+  for (const asignacion of utilerosEnEvento) {
+    if (asignacion.utilero) utilerosPorId.set(asignacion.utileroId, asignacion.utilero);
+  }
+  const utileros = Array.from(utilerosPorId.values()).sort((a, b) => a.nombre.localeCompare(b.nombre));
 
-  /** Tarea del utilero; "ARMADO" (variante vieja) se muestra como Armado 1. */
-  const tarea = (utileroId: string, tipo: string) =>
-    diasUtileros.find((d) => d.utileroId === utileroId && (d.tipo ?? "EVENTO") === tipo) ??
-    (tipo === "ARMADO_1" ? diasUtileros.find((d) => d.utileroId === utileroId && d.tipo === "ARMADO") : undefined);
+  /** Ambas variantes históricas se muestran en Armado 1, incluso si coexisten. */
+  const tareas = (utileroId: string, tipo: string) => diasUtileros.filter((d) => (
+    d.utileroId === utileroId && ((d.tipo ?? "EVENTO") === tipo || (tipo === "ARMADO_1" && d.tipo === "ARMADO"))
+  ));
 
-  const totalUtilero = (utileroId: string) =>
-    diasUtileros.filter((d) => d.utileroId === utileroId).reduce((s, d) => s + d.monto, 0);
   const pago = (utileroId: string) => utilerosEnEvento.find((u) => u.utileroId === utileroId);
+  const filas = utileros.map((utilero) => {
+    const total = sumarMontos(diasUtileros.filter((d) => d.utileroId === utilero.id).map((d) => d.monto));
+    const pagoUtilero = puedeVerColumnasPago ? pago(utilero.id) : undefined;
+    const pagos = columnasPago.map(({ campo }) => ({
+      campo,
+      monto: pagoUtilero?.[campo] ?? 0,
+      moneda: monedaPago(pagoUtilero, campo),
+    }));
+    const pagadoArs = sumarMontos(pagos.filter((item) => item.moneda === "ARS").map((item) => item.monto));
+    const pagadoUsd = sumarMontos(pagos.filter((item) => item.moneda === "USD").map((item) => item.monto));
+    const pagoSinMoneda = pagos.some(item => item.moneda === null && item.monto !== 0);
+    const saldoArs = pagadoUsd.isZero() && !pagoSinMoneda ? total.minus(pagadoArs) : null;
+    return { utilero, total, pagos, pagadoArs, pagadoUsd, saldoArs, pagoSinMoneda };
+  });
 
   async function guardar(accion: () => Promise<void>) {
     setGuardando(true);
@@ -125,19 +152,22 @@ export function PlanillaUtileros({
 
   const guardarTarea = (utileroId: string, tipo: string, monto: string) =>
     guardar(async () => {
-      const existente = tarea(utileroId, tipo);
+      const [existente] = tareas(utileroId, tipo);
       if (existente) await enviar(`/api/dias-utilero/${existente.id}`, "PATCH", { monto });
       else await enviar("/api/dias-utilero", "POST", { eventoId, utileroId, tipo, dias: 1, monto });
     });
 
-  const guardarPago = (utileroId: string, campo: "anticipo" | "montoTransferencia", monto: string) =>
+  const guardarPago = (utileroId: string, campo: CampoPago, monto: string) =>
     guardar(async () => {
       const ue = pago(utileroId);
       if (ue) await enviar(`/api/utileros-evento/${ue.id}`, "PATCH", { [campo]: monto });
       else await enviar("/api/utileros-evento", "POST", { eventoId, utileroId, [campo]: monto });
     });
 
-  const totalGeneral = diasUtileros.reduce((s, d) => s + d.monto, 0);
+  const mostrarMontos = puedeEditarMontosTarea || puedeVerColumnasPago;
+  const totalGeneral = sumarMontos(filas.map((fila) => fila.total));
+  const hayPagosUsd = filas.some(fila => !fila.pagadoUsd.isZero());
+  const hayPagosSinMoneda = filas.some(fila => fila.pagoSinMoneda);
 
   return (
     <section className="relative overflow-hidden rounded-2xl border border-neutral-200 bg-white" aria-labelledby="planilla-titulo">
@@ -145,14 +175,14 @@ export function PlanillaUtileros({
         <div>
           <h2 id="planilla-titulo" className="text-[15px] font-semibold text-neutral-900">Planilla de utileros</h2>
           <p className="mt-0.5 text-[12.5px] text-neutral-500">
-            {puedeEditarMontosTarea ? "Hacé click en un monto para corregirlo. Enter guarda, Escape cancela." : "Montos por tarea y total por utilero."}
+            {puedeEditarMontosTarea ? "Seleccioná una celda para editar. Enter guarda, Escape cancela." : "Tareas asignadas por utilero."}
           </p>
         </div>
         <div className="flex items-center gap-2.5">
           <span className="text-[13px] text-neutral-600">Días de armado</span>
           {puedeEditarDiasArmado && onDiasArmadoChange ? (
             <div className="segmented segmented-sm" role="radiogroup" aria-label="Días de armado">
-              {[1, 2].map((n) => (
+              {[1, 2, 3].map((n) => (
                 <button
                   key={n}
                   type="button"
@@ -176,94 +206,122 @@ export function PlanillaUtileros({
       {utileros.length === 0 ? (
         <p className="empty">Todavía no hay tareas de utileros. Cargalas con el formulario de arriba.</p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" role="region" aria-label="Planilla de utileros desplazable" tabIndex={0}>
           <table className="table planilla">
             <thead>
               <tr>
-                <th>Utilero</th>
+                <th scope="col" className="sticky left-0 z-10 bg-neutral-50">Utilero</th>
                 {columnas.map((c) => (
-                  <th key={c.tipo} className="text-right">
+                  <th key={c.tipo} scope="col" className="text-right">
                     {c.label}
-                    <span className="block text-[10px] font-medium normal-case tracking-normal text-neutral-400">
-                      {diaRelativo(c.offsetDias)}
-                    </span>
+                    {c.offsetDias !== undefined && (
+                      <span className="block text-[10px] font-medium normal-case tracking-normal text-neutral-500">
+                        {diaRelativo(c.offsetDias)}
+                      </span>
+                    )}
                   </th>
                 ))}
-                <th className="text-right">Total</th>
+                {mostrarMontos && <th scope="col" className="text-right">Total a pagar</th>}
                 {puedeVerColumnasPago && (
                   <>
-                    <th className="text-right planilla-pago">Anticipo</th>
-                    <th className="text-right planilla-pago">Transferencia</th>
-                    <th className="text-right planilla-pago">Efectivo a pagar</th>
+                    {columnasPago.map(({ campo, label }) => (
+                      <th key={campo} scope="col" className="text-right planilla-pago">{label}</th>
+                    ))}
+                    <th scope="col" className="text-right planilla-pago">Total pagado</th>
+                    <th scope="col" className="text-right planilla-pago">Saldo ARS</th>
                   </>
                 )}
               </tr>
             </thead>
             <tbody>
-              {utileros.map((u) => {
-                const total = totalUtilero(u.id);
-                const ue = pago(u.id);
-                const efectivo = Math.max(0, total - (ue?.anticipo ?? 0) - (ue?.montoTransferencia ?? 0));
-                return (
+              {filas.map(({ utilero: u, total, pagos, pagadoArs, pagadoUsd, saldoArs, pagoSinMoneda }) => (
                   <tr key={u.id}>
-                    <td className="font-medium text-neutral-900">{u.nombre}</td>
-                    {columnas.map((c) => (
-                      <td key={c.tipo} className="text-right">
-                        <CeldaMonto
-                          valor={tarea(u.id, c.tipo)?.monto ?? 0}
-                          editable={puedeEditarMontosTarea && !guardando}
-                          etiqueta={`${c.label} de ${u.nombre}`}
-                          onGuardar={(m) => guardarTarea(u.id, c.tipo, m)}
-                          onError={setError}
-                        />
-                      </td>
-                    ))}
-                    <td className="text-right font-semibold tabular-nums text-neutral-900">{fmt(total)}</td>
+                    <th scope="row" className="sticky left-0 z-10 bg-white text-left font-medium text-neutral-900">{u.nombre}</th>
+                    {columnas.map((c) => {
+                      const registros = tareas(u.id, c.tipo);
+                      return (
+                        <td key={c.tipo} className="text-right">
+                          {!mostrarMontos ? (registros.length > 0 ? "Asignada" : "—") : registros.length > 1 ? fmt(sumarMontos(registros.map((tarea) => tarea.monto))) : (
+                            <CeldaMonto
+                              valor={registros[0]?.monto ?? 0}
+                              editable={puedeEditarMontosTarea && (registros.length > 0 || puedeAgregarTareas) && !guardando}
+                              etiqueta={`${c.label} de ${u.nombre}`}
+                              onGuardar={(m) => guardarTarea(u.id, c.tipo, m)}
+                              onError={setError}
+                            />
+                          )}
+                        </td>
+                      );
+                    })}
+                    {mostrarMontos && <td className="text-right font-semibold tabular-nums text-neutral-900">{fmt(total)}</td>}
                     {puedeVerColumnasPago && (
                       <>
-                        <td className="text-right planilla-pago">
-                          <CeldaMonto
-                            valor={ue?.anticipo ?? 0}
-                            editable={!guardando}
-                            etiqueta={`Anticipo de ${u.nombre}`}
-                            onGuardar={(m) => guardarPago(u.id, "anticipo", m)}
-                            onError={setError}
-                          />
+                        {pagos.map(({ campo, monto, moneda }, indice) => (
+                          <td key={campo} className="text-right planilla-pago">
+                            {moneda === null ? <span className="text-xs text-amber-800">Moneda sin identificar</span> : <CeldaMonto
+                              valor={monto}
+                              moneda={moneda}
+                              editable={!guardando && (campo !== "montoEfectivo" || puedeRegistrarEfectivo)}
+                              etiqueta={`${columnasPago[indice].label} de ${u.nombre} (${moneda})`}
+                              onGuardar={(m) => guardarPago(u.id, campo, m)}
+                              onError={setError}
+                            />}
+                          </td>
+                        ))}
+                        <td className="text-right font-medium planilla-pago">
+                          <TotalesPorMoneda ars={pagadoArs} usd={pagadoUsd} />
                         </td>
-                        <td className="text-right planilla-pago">
-                          <CeldaMonto
-                            valor={ue?.montoTransferencia ?? 0}
-                            editable={!guardando}
-                            etiqueta={`Transferencia a ${u.nombre}`}
-                            onGuardar={(m) => guardarPago(u.id, "montoTransferencia", m)}
-                            onError={setError}
-                          />
+                        <td className="text-right font-semibold planilla-pago">
+                          <Saldo monto={saldoArs} pagoSinMoneda={pagoSinMoneda} />
                         </td>
-                        <td className="text-right font-semibold tabular-nums planilla-pago">{fmt(efectivo)}</td>
                       </>
                     )}
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
-            <tfoot>
+            {mostrarMontos && <tfoot>
               <tr>
-                <td className="font-semibold text-neutral-900">Total</td>
+                <td className="sticky left-0 z-10 font-semibold text-neutral-900">Total</td>
                 {columnas.map((c) => {
-                  const suma = utileros.reduce((s, u) => s + (tarea(u.id, c.tipo)?.monto ?? 0), 0);
+                  const suma = sumarMontos(utileros.flatMap((u) => tareas(u.id, c.tipo).map((tarea) => tarea.monto)));
                   return (
                     <td key={c.tipo} className="text-right tabular-nums">
-                      {suma ? fmt(suma) : <span className="text-neutral-300">—</span>}
+                      {!suma.isZero() ? fmt(suma) : <span className="text-neutral-500">—</span>}
                     </td>
                   );
                 })}
                 <td className="text-right font-semibold tabular-nums text-neutral-900">{fmt(totalGeneral)}</td>
-                {puedeVerColumnasPago && <td colSpan={3} className="planilla-pago" />}
+                {puedeVerColumnasPago && (
+                  <>
+                    {columnasPago.map(({ campo }, indice) => (
+                      <td key={campo} className="text-right planilla-pago">
+                        <TotalesPorMoneda
+                          ars={sumarMontos(filas.map(({ pagos }) => pagos[indice].moneda === "ARS" ? pagos[indice].monto : 0))}
+                          usd={sumarMontos(filas.map(({ pagos }) => pagos[indice].moneda === "USD" ? pagos[indice].monto : 0))}
+                        />
+                      </td>
+                    ))}
+                    <td className="text-right font-semibold planilla-pago">
+                      <TotalesPorMoneda ars={sumarMontos(filas.map((fila) => fila.pagadoArs))} usd={sumarMontos(filas.map((fila) => fila.pagadoUsd))} />
+                    </td>
+                    <td className="text-right font-semibold planilla-pago">
+                      <Saldo monto={hayPagosUsd || hayPagosSinMoneda ? null : sumarMontos(filas.map(fila => fila.saldoArs ?? 0))} pagoSinMoneda={hayPagosSinMoneda} />
+                    </td>
+                  </>
+                )}
               </tr>
-            </tfoot>
+            </tfoot>}
           </table>
         </div>
       )}
+      {hayPagosUsd && (
+        <p className="border-t border-neutral-100 px-5 py-3 text-sm text-neutral-600">
+          Los pagos en USD necesitan un tipo de cambio para calcular el saldo en pesos.
+        </p>
+      )}
+      {hayPagosSinMoneda && <p className="border-t border-neutral-100 px-5 py-3 text-sm text-amber-800">
+        Revisá la forma de pago de los registros sin moneda para calcular el saldo.
+      </p>}
 
       {guardando && (
         <div className="absolute inset-0 flex items-center justify-center bg-white/50" aria-hidden>
@@ -274,15 +332,32 @@ export function PlanillaUtileros({
   );
 }
 
+function TotalesPorMoneda({ ars, usd }: { ars: Importe; usd: Importe }) {
+  return (
+    <>
+      {(!ars.isZero() || usd.isZero()) && <span className="block">{fmt(ars)}</span>}
+      {!usd.isZero() && <span className="block">{fmt(usd, "USD")}</span>}
+    </>
+  );
+}
+
+function Saldo({ monto, pagoSinMoneda }: { monto: Importe | null; pagoSinMoneda: boolean }) {
+  if (monto === null) return <span className="text-neutral-600">{pagoSinMoneda ? "Revisar moneda" : "Falta TC"}</span>;
+  if (monto.isNegative()) return <span>A favor {fmt(monto.abs())}</span>;
+  return <span>{fmt(monto)}</span>;
+}
+
 /** Monto que se edita en el lugar. Guarda con Enter o al salir; Escape cancela. */
 function CeldaMonto({
   valor,
+  moneda = "ARS",
   editable,
   etiqueta,
   onGuardar,
   onError,
 }: {
   valor: number;
+  moneda?: Moneda;
   editable: boolean;
   etiqueta: string;
   onGuardar: (montoNormalizado: string) => void;
@@ -292,7 +367,7 @@ function CeldaMonto({
   const [texto, setTexto] = useState("");
 
   if (!editando) {
-    const contenido = valor ? fmt(valor) : <span className="text-neutral-300">—</span>;
+    const contenido = valor ? fmt(valor, moneda) : <span className="text-neutral-500">—</span>;
     return editable ? (
       <button
         type="button"

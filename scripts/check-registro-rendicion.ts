@@ -7,6 +7,7 @@ import { parseDias, parseMontoNoNegativo, parseMontoOpcional, tipoCambioMovimien
 import { fechaDesdeInput } from "../src/lib/fechas";
 import { validarEvento } from "../src/lib/eventos-validacion";
 import { validarProveedor } from "../src/lib/proveedores-validacion";
+import { montoSugeridoUtilero } from "../src/lib/tarifas-utileros";
 
 // --- Montos tipeados al estilo argentino ---
 const casos: Array<[string, string | null]> = [
@@ -169,7 +170,40 @@ assert.equal(validarEvento({ nombre: "x", cliente: "y", fecha: "2026-05-01", tip
 assert.equal(validarEvento({ estado: "INVENTADO" }, { parcial: true }).ok, false);
 assert.equal(validarEvento({ presupuestoTotal: "abc" }, { parcial: true }).ok, false);
 assert.equal(validarEvento({ fecha: "2026-05-02", fechaFin: "2026-05-01" }, { parcial: true }).ok, false);
-assert.equal(validarEvento({ diasArmado: 3 }, { parcial: true }).ok, false);
+const lugarSeguro = validarEvento({
+  diasArmado: 3,
+  lugar: " Predio de prueba ",
+  direccion: "Ruta provincial, km 5",
+  seguroBeneficiarios: "Beneficiario Uno\nBeneficiario Dos",
+  seguroContacto: "seguros@example.test",
+  seguroRequisitos: "Comprobante de pago\nNómina del personal",
+}, { parcial: true });
+assert.ok(lugarSeguro.ok);
+assert.equal(lugarSeguro.datos.diasArmado, 3);
+assert.equal(lugarSeguro.datos.lugar, "Predio de prueba");
+assert.equal(lugarSeguro.datos.seguroBeneficiarios, "Beneficiario Uno\nBeneficiario Dos");
+assert.equal(validarEvento({ diasArmado: 4 }, { parcial: true }).ok, false);
+assert.equal(validarEvento({ diasArmado: true }, { parcial: true }).ok, false);
+assert.equal(validarEvento({ seguroContacto: "correo mal formado" }, { parcial: true }).ok, false);
+assert.equal(validarEvento({ direccion: 42 }, { parcial: true }).ok, false);
+assert.equal(validarEvento({ seguroRequisitos: "a".repeat(4001) }, { parcial: true }).ok, false);
+assert.deepEqual(validarEvento({ seguroRequisitos: " " }, { parcial: true }), { ok: true, datos: { seguroRequisitos: null } });
+
+for (const tipoTarea of ["ARMADO_3", "VIATICOS", "EXTRA"]) {
+  const lote = validarLote([{ tipo: "UTILERO", utileroId: "u1", tipoTarea, dias: 1, monto: "1500.25" }]);
+  assert.ok(lote.ok && lote.movimientos[0].tipo === "UTILERO" && lote.movimientos[0].tipoTarea === tipoTarea);
+}
+const tarea = { tipo: "UTILERO", utileroId: "u1", tipoTarea: "ARMADO", dias: 1, monto: "1500.25" };
+assert.deepEqual(validarLote([tarea, { ...tarea, tipoTarea: "ARMADO_1" }]), {
+  ok: false, fila: 2, error: "La tarea del utilero está repetida",
+});
+assert.equal(validarLote([tarea, { ...tarea, tipoTarea: "ARMADO_3" }]).ok, true);
+assert.equal(validarLote([{ ...tarea, tipoTarea: [] }]).ok, false);
+assert.equal(validarLote([null]).ok, false);
+assert.equal(montoSugeridoUtilero({ tarifaPorDia: 0.1 }, "EVENTO", 3), "0.30");
+assert.equal(montoSugeridoUtilero({ tarifaPorDia: 0.01 }, "EVENTO", 0.5), "0.01");
+assert.equal(montoSugeridoUtilero({ tarifaPorDia: 200, tarifaArmado: 150 }, "ARMADO_3", 1), "150.00");
+assert.equal(montoSugeridoUtilero({ tarifaPorDia: 200 }, "VIATICOS", 1), null);
 
 const prov = validarProveedor({ nombre: "Flores SA", rubroId: "r1", cuit: "30123456789" }, { parcial: false });
 assert.ok(prov.ok && prov.datos.cuit === "30-12345678-9");

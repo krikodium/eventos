@@ -11,6 +11,13 @@ export function metodoPagoValido(valor: unknown): valor is MetodoPago {
   return typeof valor === "string" && (METODOS_PAGO as readonly string[]).includes(valor);
 }
 
+/** Los dos nombres históricos sin sufijo representaban movimientos en pesos. */
+export function monedaMovimientoRegistrado(metodo: string | null | undefined): "ARS" | "USD" | null {
+  if (metodo === "EFECTIVO" || metodo === "TRANSFERENCIA") return "ARS";
+  if (!metodoPagoValido(metodo)) return null;
+  return metodo.endsWith("_USD") ? "USD" : "ARS";
+}
+
 export function resolverMetodoPago(
   valor: unknown,
   predeterminado: MetodoPago

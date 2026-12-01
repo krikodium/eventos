@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { validarLote } from "@/lib/movimientos-lote";
 import { ROL_COMPROMISO } from "@/lib/pagos-proveedor-utils";
 import { resolvePermisos } from "@/lib/permisos";
+import { bloquearEventoParaTareas, ErrorTareaUtilero, guardarTareaUtilero } from "@/lib/tareas-utileros";
 
 /**
  * Carga de varios movimientos de un evento en una sola operación.
@@ -34,7 +35,7 @@ export async function POST(
       return NextResponse.json({ error: "Evento no encontrado" }, { status: 404 });
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
     const validacion = validarLote(body?.movimientos);
     if (!validacion.ok) {
       return NextResponse.json(
@@ -80,7 +81,7 @@ export async function POST(
           { status: 403 }
         );
       }
-      if (mov.tipo === "UTILERO" && !isAdmin && !permisos.planillaUtilerosAgregar) {
+      if (mov.tipo === "UTILERO" && !isAdmin && !permisos.planillaUtilerosAgregar && !permisos.planillaUtilerosEditarTareas) {
         return NextResponse.json(
           { error: "No tenés permiso para cargar utileros" },
           { status: 403 }
@@ -167,7 +168,8 @@ export async function POST(
     }
 
     await prisma.$transaction(async (tx) => {
-      for (const mov of validacion.movimientos) {
+      if (utileroIds.length) await bloquearEventoParaTareas(tx, eventoId);
+      for (const [indice, mov] of validacion.movimientos.entries()) {
         if (mov.tipo === "INGRESO") {
           await tx.ingreso.create({
             data: {
@@ -216,31 +218,24 @@ export async function POST(
             },
           });
         } else {
-          // La tarea es única por (evento, utilero, tipo): recargar la misma
-          // actualiza el monto en vez de fallar por constraint.
-          await tx.diaUtilero.upsert({
-            where: {
-              eventoId_utileroId_tipo: {
-                eventoId,
-                utileroId: mov.utileroId,
-                tipo: mov.tipoTarea,
-              },
-            },
-            create: {
-              eventoId,
-              utileroId: mov.utileroId,
-              tipo: mov.tipoTarea,
-              dias: mov.dias,
-              monto: mov.monto,
-            },
-            update: { dias: mov.dias, monto: mov.monto },
-          });
+          try {
+            await guardarTareaUtilero(tx, { eventoId, utileroId: mov.utileroId, tipo: mov.tipoTarea },
+              { dias: mov.dias, monto: mov.monto }, {
+                agregar: isAdmin || permisos.planillaUtilerosAgregar,
+                editar: isAdmin || permisos.planillaUtilerosEditarTareas,
+                usuarioId: session.user.id,
+              });
+          } catch (err) {
+            if (err instanceof ErrorTareaUtilero) throw new ErrorTareaUtilero(`Fila ${indice + 1}: ${err.message}`, err.status);
+            throw err;
+          }
         }
       }
-    });
+    }, utileroIds.length ? { maxWait: 5000, timeout: 20000 } : undefined);
 
     return NextResponse.json({ ok: true, cantidad: validacion.movimientos.length });
   } catch (err) {
+    if (err instanceof ErrorTareaUtilero) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error("POST movimientos lote:", err);
     return NextResponse.json({ error: "Error al guardar los movimientos" }, { status: 500 });
   }

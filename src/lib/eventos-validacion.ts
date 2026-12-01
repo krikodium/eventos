@@ -19,6 +19,11 @@ export type DatosEvento = {
   organizadora?: string | null;
   provincia?: string | null;
   localidad?: string | null;
+  lugar?: string | null;
+  direccion?: string | null;
+  seguroBeneficiarios?: string | null;
+  seguroContacto?: string | null;
+  seguroRequisitos?: string | null;
   presupuestoTotal?: number | null;
   presupuestoNro?: string | null;
   formaPagoAcordada?: string | null;
@@ -38,6 +43,13 @@ const TEXTOS_OPCIONALES = [
 ] as const;
 
 const MONTOS = ["presupuestoTotal", "honorariosHC", "viaticosArmado"] as const;
+const TEXTOS_LUGAR_SEGURO = [
+  ["lugar", 160, "el lugar"],
+  ["direccion", 240, "la dirección"],
+  ["seguroBeneficiarios", 2000, "los beneficiarios"],
+  ["seguroContacto", 254, "el correo del seguro"],
+  ["seguroRequisitos", 4000, "los requisitos de ingreso"],
+] as const;
 
 export function validarEvento(
   body: Record<string, unknown>,
@@ -95,6 +107,22 @@ export function validarEvento(
     else return { ok: false, error: `Valor inválido en ${k}` };
   }
 
+  for (const [campo, limite, etiqueta] of TEXTOS_LUGAR_SEGURO) {
+    if (!presente(campo)) continue;
+    const valor = body[campo];
+    if (valor !== null && typeof valor !== "string") {
+      return { ok: false, error: `Valor inválido en ${etiqueta}` };
+    }
+    const texto = typeof valor === "string" ? valor.trim() : "";
+    if (texto.length > limite) {
+      return { ok: false, error: `El límite para ${etiqueta} es de ${limite} caracteres` };
+    }
+    if (campo === "seguroContacto" && texto && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(texto)) {
+      return { ok: false, error: "El correo del seguro no es válido" };
+    }
+    d[campo] = texto || null;
+  }
+
   for (const k of MONTOS) {
     const r = parseMontoOpcional(body[k]);
     if (!r.ok) return { ok: false, error: `Monto inválido en ${k}` };
@@ -102,8 +130,9 @@ export function validarEvento(
   }
 
   if (presente("diasArmado")) {
-    const n = Number(body.diasArmado);
-    if (n !== 1 && n !== 2) return { ok: false, error: "Los días de armado son 1 o 2" };
+    const valor = body.diasArmado;
+    const n = typeof valor === "string" ? Number(valor) : valor;
+    if (n !== 1 && n !== 2 && n !== 3) return { ok: false, error: "Los días de armado son 1, 2 o 3" };
     d.diasArmado = n;
   }
 

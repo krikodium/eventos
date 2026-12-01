@@ -21,6 +21,11 @@ type EventoFormProps = {
     organizadora?: string | null;
     provincia?: string | null;
     localidad?: string | null;
+    lugar?: string | null;
+    direccion?: string | null;
+    seguroBeneficiarios?: string | null;
+    seguroContacto?: string | null;
+    seguroRequisitos?: string | null;
     presupuestoTotal?: number | null;
     presupuestoNro?: string | null;
     formaPagoAcordada?: string | null;
@@ -50,6 +55,11 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
     organizadora: evento?.organizadora ?? "",
     provincia: evento?.provincia ?? "",
     localidad: evento?.localidad ?? "",
+    lugar: evento?.lugar ?? "",
+    direccion: evento?.direccion ?? "",
+    seguroBeneficiarios: evento?.seguroBeneficiarios ?? "",
+    seguroContacto: evento?.seguroContacto ?? "",
+    seguroRequisitos: evento?.seguroRequisitos ?? "",
     presupuestoTotal: monto(evento?.presupuestoTotal),
     presupuestoNro: evento?.presupuestoNro ?? "",
     formaPagoAcordada: evento?.formaPagoAcordada ?? "",
@@ -167,11 +177,39 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
           </div>
         </div>
         <div className="registro-row">
-          <Texto id="ev-provincia" label="Provincia" value={form.provincia} onChange={set("provincia")} placeholder="Ej. Buenos Aires" />
-          <Texto id="ev-localidad" label="Localidad" value={form.localidad} onChange={set("localidad")} placeholder="Ej. Baradero" />
           <div className="field field-grow">
             <label htmlFor="ev-descripcion" className="field-label">Descripción</label>
             <input id="ev-descripcion" value={form.descripcion} placeholder="Opcional" onChange={(e) => set("descripcion")(e.target.value)} />
+          </div>
+        </div>
+
+        <p className="form-section">Lugar e ingreso al predio</p>
+        <div className="registro-row">
+          <div className="field field-grow">
+            <label htmlFor="ev-lugar" className="field-label">Lugar o predio</label>
+            <input id="ev-lugar" maxLength={160} value={form.lugar} onChange={(e) => set("lugar")(e.target.value)} />
+          </div>
+          <div className="field field-grow">
+            <label htmlFor="ev-direccion" className="field-label">Dirección</label>
+            <input id="ev-direccion" maxLength={240} value={form.direccion} onChange={(e) => set("direccion")(e.target.value)} />
+          </div>
+          <Texto id="ev-provincia" label="Provincia" value={form.provincia} onChange={set("provincia")} placeholder="Ej. Buenos Aires" />
+          <Texto id="ev-localidad" label="Localidad" value={form.localidad} onChange={set("localidad")} placeholder="Ej. Baradero" />
+        </div>
+        <div className="registro-row">
+          <div className="field field-grow">
+            <label htmlFor="ev-seguro-beneficiarios" className="field-label">Beneficiarios de la cláusula de no repetición</label>
+            <textarea id="ev-seguro-beneficiarios" rows={3} maxLength={2000} placeholder="Una razón social y su CUIT por línea" value={form.seguroBeneficiarios} onChange={(e) => set("seguroBeneficiarios")(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="ev-seguro-contacto" className="field-label">Correo para enviar documentación</label>
+            <input id="ev-seguro-contacto" type="email" maxLength={254} value={form.seguroContacto} onChange={(e) => set("seguroContacto")(e.target.value)} />
+          </div>
+        </div>
+        <div className="registro-row">
+          <div className="field field-grow">
+            <label htmlFor="ev-seguro-requisitos" className="field-label">Documentación requerida por el predio</label>
+            <textarea id="ev-seguro-requisitos" rows={3} maxLength={4000} placeholder="Ej. Certificado de accidentes personales con nómina, comprobantes y seguro del vehículo" value={form.seguroRequisitos} onChange={(e) => set("seguroRequisitos")(e.target.value)} />
           </div>
         </div>
 

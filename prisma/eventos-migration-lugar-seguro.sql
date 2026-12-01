@@ -1,0 +1,6 @@
+ALTER TABLE "Evento"
+  ADD COLUMN IF NOT EXISTS "lugar" TEXT,
+  ADD COLUMN IF NOT EXISTS "direccion" TEXT,
+  ADD COLUMN IF NOT EXISTS "seguroBeneficiarios" TEXT,
+  ADD COLUMN IF NOT EXISTS "seguroContacto" TEXT,
+  ADD COLUMN IF NOT EXISTS "seguroRequisitos" TEXT;

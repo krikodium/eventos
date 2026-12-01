@@ -627,6 +627,19 @@ kbd {
 .rendicion-evento { display: block; max-width: 170px; margin-left: auto; color: inherit; }
 .rendicion-evento:hover { color: var(--color-accent-700); }
 .rendicion .rendicion-total { background: #f7f7fb; font-weight: 600; color: var(--color-neutral-950); border-left: 1px solid var(--color-neutral-200); }
+.movimientos-contenedor {
+  container-type: inline-size;
+}
+
+.movimientos-tabla {
+  display: none;
+}
+
+@container (min-width: 860px) {
+  .movimientos-tabla { display: block; }
+  .movimientos-fichas { display: none; }
+}
+
 .rendicion-seccion th {
   position: sticky; left: 0; padding-top: 16px; text-align: left; background: #fff;
   font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-accent-700);

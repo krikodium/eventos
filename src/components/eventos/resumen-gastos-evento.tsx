@@ -48,10 +48,13 @@ const TIPOS_DIA: Record<string, string> = {
   ARMADO: "Armado",
   ARMADO_1: "Armado 1",
   ARMADO_2: "Armado 2",
+  ARMADO_3: "Armado 3",
   GUARDIA: "Guardia",
   EVENTO: "Día evento",
   DESARME_EVENTO: "Desarme evento",
   DESARME_DEPO: "Desarme depósito",
+  VIATICOS: "Viáticos",
+  EXTRA: "Extra",
 };
 
 const COLORS = [

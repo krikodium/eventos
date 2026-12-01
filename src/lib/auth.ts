@@ -1,21 +1,8 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
-import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { resolvePermisos, type EventosPermisos } from "./permisos";
-
-/** Lee JSON de permisos sin usar el campo en `select` del client (evita mismatch schema/client y funciona en login Node). */
-async function fetchEventosPermisosRaw(userId: string): Promise<Prisma.JsonValue | null> {
-  try {
-    const rows = await prisma.$queryRaw<{ eventosPermisos: Prisma.JsonValue | null }[]>(
-      Prisma.sql`SELECT "eventosPermisos" FROM "EventosUsuario" WHERE "id" = ${userId} LIMIT 1`
-    );
-    return rows[0]?.eventosPermisos ?? null;
-  } catch {
-    return null;
-  }
-}
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
@@ -43,6 +30,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             password: true,
             role: true,
             authVersion: true,
+            eventosPermisos: true,
           },
         });
 
@@ -52,8 +40,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (!isValid) return null;
 
         const role = String(user.role);
-        const stored = await fetchEventosPermisosRaw(user.id);
-        const permisos = resolvePermisos(role, stored);
+        const permisos = resolvePermisos(role, user.eventosPermisos);
 
         return {
           id: user.id,
@@ -81,9 +68,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       } else if (token.id) {
         const current = await prisma.eventosUsuario.findUnique({
           where: { id: String(token.id) },
-          select: { password: true, authVersion: true },
+          select: { password: true, authVersion: true, role: true, eventosPermisos: true },
         });
         if (!current?.password || current.authVersion !== token.authVersion) return null;
+        token.role = current.role;
+        token.permisos = resolvePermisos(current.role, current.eventosPermisos);
       }
       return token;
     },

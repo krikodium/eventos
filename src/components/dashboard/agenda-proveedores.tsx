@@ -64,7 +64,7 @@ export function AgendaProveedores({ eventos, puedeEditar, puedePagar, enEvento =
     </div>
   </section>;
 }
-function Vencimiento({ saldo, puedeEditar }: { saldo: SaldoProveedor; puedeEditar: boolean }) {
+export function Vencimiento({ saldo, puedeEditar }: { saldo: SaldoProveedor; puedeEditar: boolean }) {
   const router = useRouter();
   const [fecha, setFecha] = useState(saldo.vencimiento ?? "");
   const [guardando, setGuardando] = useState(false);

@@ -8,12 +8,13 @@ import { Combobox, type ComboboxHandle } from "@/components/ui/combobox";
 import { Segmented } from "@/components/ui/segmented";
 import { TIPO_INGRESO, type TipoIngreso } from "@/lib/ingresos";
 import { TIPO_TAREA, TAREAS_POR_DIA } from "@/lib/estados";
+import { parseDias, parseMontoPositivo } from "@/lib/metodos-pago";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
+import { montoSugeridoUtilero } from "@/lib/tarifas-utileros";
 import {
   formatMonto,
   formatMontoInput,
   monedaDeMetodo,
-  montoSugeridoUtilero,
   normalizarMontoAr,
   type Moneda,
 } from "@/lib/montos-input";
@@ -50,32 +51,25 @@ export type CompromisoOpcion = {
 };
 
 type Medio = "TRANSF" | "EFECTIVO";
+type TipoMonetario = Exclude<TipoMov, "UTILERO">;
 
-const TITULOS: Record<TipoMov, { titulo: string; boton: string }> = {
+const TITULOS: Record<TipoMonetario, { titulo: string; boton: string }> = {
   PROVEEDOR: { titulo: "Registrar pago a proveedor", boton: "Registrar pago" },
   INGRESO: { titulo: "Registrar cobro del cliente", boton: "Registrar cobro" },
   CAJA: { titulo: "Movimiento de caja chica", boton: "Registrar movimiento" },
-  UTILERO: { titulo: "Cargar tarea de utilero", boton: "Cargar tarea" },
 };
 
+type TareaRegistrada = { utileroId: string; tipo: string };
 
-export function CargaRapida({
-  eventoId,
-  tipo,
-  proveedores,
-  utileros,
-  compromisos,
-  nombreUsuario,
-  puedeCargarCompromiso,
-  proximoPago,
-  tcSugerido,
-  compromisoInicial,
-}: {
+type CargaRapidaProps = {
   compromisoInicial?: string;
   eventoId: string;
   tipo: TipoMov;
   proveedores: Proveedor[];
   utileros: Utilero[];
+  tareasRegistradas?: TareaRegistrada[];
+  puedeAgregarTareas?: boolean;
+  puedeEditarTareas?: boolean;
   compromisos: CompromisoOpcion[];
   nombreUsuario: string;
   puedeCargarCompromiso: boolean;
@@ -83,7 +77,45 @@ export function CargaRapida({
   proximoPago: number;
   /** Último TC usado (o el de respaldo del evento), para precargar pagos en USD. */
   tcSugerido: number | null;
-}) {
+};
+
+async function enviarMovimientos(eventoId: string, movimientos: unknown[]) {
+  const res = await fetch(`/api/eventos/${eventoId}/movimientos`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ movimientos }),
+  });
+  if (res.ok) return;
+  const data = await res.json().catch(() => ({}));
+  throw new Error(typeof data?.error === "string" ? data.error : "No se pudo guardar");
+}
+
+export function CargaRapida(props: CargaRapidaProps) {
+  if (props.tipo === "UTILERO") {
+    return (
+      <CargaTareasUtilero
+        eventoId={props.eventoId}
+        utileros={props.utileros}
+        tareasRegistradas={props.tareasRegistradas ?? []}
+        puedeAgregar={props.puedeAgregarTareas ?? true}
+        puedeEditar={props.puedeEditarTareas ?? false}
+      />
+    );
+  }
+  return <CargaMonetaria {...props} tipo={props.tipo} />;
+}
+
+function CargaMonetaria({
+  eventoId,
+  tipo,
+  proveedores,
+  compromisos,
+  nombreUsuario,
+  puedeCargarCompromiso,
+  proximoPago,
+  tcSugerido,
+  compromisoInicial,
+}: Omit<CargaRapidaProps, "tipo" | "utileros" | "tareasRegistradas" | "puedeAgregarTareas" | "puedeEditarTareas"> & { tipo: TipoMonetario }) {
   const router = useRouter();
   const primerCampo = useRef<ComboboxHandle>(null);
   const montoRef = useRef<HTMLInputElement>(null);
@@ -91,11 +123,7 @@ export function CargaRapida({
 
   const inicial = compromisos.find(c => c.id === compromisoInicial);
   const [proveedorId, setProveedorId] = useState(inicial?.proveedorId ?? "");
-  const [utileroId, setUtileroId] = useState("");
-  const [tarea, setTarea] = useState("EVENTO");
-  const [dias, setDias] = useState("1");
   const [monto, setMonto] = useState("");
-  const [montoTocado, setMontoTocado] = useState(false);
   const [medio, setMedio] = useState<Medio>(tipo === "CAJA" ? "EFECTIVO" : "TRANSF");
   const [moneda, setMoneda] = useState<Moneda>(inicial ? monedaDeMetodo(inicial.metodoPago) : "ARS");
   const [numeroFactura, setNumeroFactura] = useState("");
@@ -119,7 +147,7 @@ export function CargaRapida({
   const llevaFactura = (tipo === "PROVEEDOR" || tipo === "INGRESO") && medio === "TRANSF" && rol !== ROL_COMPROMISO;
   const montoNormalizado = normalizarMontoAr(monto);
   const montoInvalido = monto.trim() !== "" && montoNormalizado === null;
-  const pideTc = tipo !== "UTILERO" && moneda === "USD";
+  const pideTc = moneda === "USD";
   const tcNormalizado = normalizarMontoAr(tipoCambio);
   const tcInvalido = pideTc && tipoCambio.trim() !== "" && tcNormalizado === null;
   const equivalenteArs =
@@ -129,11 +157,6 @@ export function CargaRapida({
     () => proveedores.map((p) => ({ value: p.id, label: p.nombre, detail: p.rubroNombre })),
     [proveedores]
   );
-  const opcionesUtilero = useMemo(
-    () => utileros.map((u) => ({ value: u.id, label: u.nombre })),
-    [utileros]
-  );
-
   // Cotizaciones del proveedor elegido con saldo pendiente.
   const cotizacionesProveedor = useMemo(
     () =>
@@ -156,42 +179,25 @@ export function CargaRapida({
     }
   }, [cotizacionesProveedor, rol, tipo]);
 
-  // Monto sugerido por tarifa de utilero mientras no se haya tocado a mano.
-  useEffect(() => {
-    if (tipo !== "UTILERO" || montoTocado) return;
-    const u = utileros.find((x) => x.id === utileroId);
-    if (!u) return;
-    const sugerido = montoSugeridoUtilero(u, tarea, Number(dias) || 1);
-    setMonto(sugerido > 0 ? formatMontoInput(String(sugerido)) : "");
-  }, [tipo, utileroId, tarea, dias, utileros, montoTocado]);
-
   function limpiarTrasGuardar() {
     setMonto("");
-    setMontoTocado(false);
     setNumeroFactura("");
     setFechaVencimiento("");
     setConcepto("");
     setCompromisoId("");
     setProveedorId("");
-    setUtileroId("");
-    setDias("1");
     if (tipo === "INGRESO") setTipoIngreso("PAGO");
   }
 
   function validar(): string | null {
     if (tipo === "PROVEEDOR" && !proveedorId) return "Elegí un proveedor.";
-    if (tipo === "UTILERO" && !utileroId) return "Elegí un utilero.";
     if (!montoNormalizado) return "Ingresá un monto mayor a cero (ej. 150.000 o 1500,50).";
-    if (tipo === "UTILERO" && !(Number(dias) > 0)) return "Los días deben ser mayores a cero.";
     if (tipo === "CAJA" && !encargado.trim()) return "Indicá quién maneja la caja.";
     if (tcInvalido) return "El tipo de cambio no es válido (ej. 1.215 o 1215,50).";
     return null;
   }
 
   function armarMovimiento() {
-    if (tipo === "UTILERO") {
-      return { tipo, utileroId, tipoTarea: tarea, dias: Number(dias) || 1, monto: montoNormalizado };
-    }
     const base = {
       tipo,
       monto: montoNormalizado,
@@ -220,14 +226,10 @@ export function CargaRapida({
   }
 
   function resumenGuardado(): string {
-    const importe = formatMonto(Number(montoNormalizado), tipo === "UTILERO" ? "ARS" : moneda);
+    const importe = formatMonto(Number(montoNormalizado), moneda);
     if (tipo === "PROVEEDOR") {
       const nombre = proveedores.find((p) => p.id === proveedorId)?.nombre ?? "";
       return `${rol === ROL_COMPROMISO ? "Cotización" : "Pago"} a ${nombre} · ${importe}`;
-    }
-    if (tipo === "UTILERO") {
-      const nombre = utileros.find((u) => u.id === utileroId)?.nombre ?? "";
-      return `${TIPO_TAREA[tarea]} · ${nombre} · ${importe}`;
     }
     if (tipo === "INGRESO") return `${TIPO_INGRESO[tipoIngreso]} · ${importe}`;
     return `${sentido === "EGRESO" ? "Salida" : "Entrada"} de caja · ${importe}`;
@@ -245,23 +247,17 @@ export function CargaRapida({
     setGuardando(true);
     setError("");
     try {
-      const res = await fetch(`/api/eventos/${eventoId}/movimientos`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ movimientos: [armarMovimiento()] }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data?.error ?? "No se pudo guardar").replace(/^Fila 1: /, ""));
+      await enviarMovimientos(eventoId, [armarMovimiento()]);
       setUltimo(resumenGuardado());
       limpiarTrasGuardar();
       router.refresh();
       requestAnimationFrame(() => {
-        if (tipo === "PROVEEDOR" || tipo === "UTILERO") primerCampo.current?.focus();
+        if (tipo === "PROVEEDOR") primerCampo.current?.focus();
         else if (tipo === "INGRESO") tipoIngresoRef.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
         else montoRef.current?.focus();
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar");
+      setError(err instanceof Error ? err.message.replace(/^Fila 1: /, "") : "No se pudo guardar");
       setUltimo("");
     } finally {
       setGuardando(false);
@@ -308,57 +304,6 @@ export function CargaRapida({
             </Field>
           )}
 
-          {tipo === "UTILERO" && (
-            <>
-              <Field label="Utilero" htmlFor="reg-utilero" grow>
-                <Combobox
-                  ref={primerCampo}
-                  id="reg-utilero"
-                  options={opcionesUtilero}
-                  value={utileroId}
-                  onChange={(v) => {
-                    setUtileroId(v);
-                    setMontoTocado(false);
-                  }}
-                  placeholder="Escribí para buscar…"
-                  invalid={Boolean(error) && !utileroId}
-                />
-              </Field>
-              <Field label="Tarea" htmlFor="reg-tarea">
-                <select
-                  id="reg-tarea"
-                  value={tarea}
-                  onChange={(e) => {
-                    setTarea(e.target.value);
-                    setMontoTocado(false);
-                  }}
-                >
-                  {Object.entries(TIPO_TAREA).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              {TAREAS_POR_DIA.has(tarea) && (
-                <Field label="Días" htmlFor="reg-dias" narrow>
-                  <input
-                    id="reg-dias"
-                    type="number"
-                    inputMode="decimal"
-                    step="0.5"
-                    min="0.5"
-                    value={dias}
-                    onChange={(e) => {
-                      setDias(e.target.value);
-                      setMontoTocado(false);
-                    }}
-                  />
-                </Field>
-              )}
-            </>
-          )}
-
           {tipo === "INGRESO" && (
             <Field label="Concepto del cobro">
               <div ref={tipoIngresoRef}>
@@ -397,14 +342,14 @@ export function CargaRapida({
               montoInvalido
                 ? "Formato no válido"
                 : montoNormalizado
-                  ? formatMonto(Number(montoNormalizado), tipo === "UTILERO" ? "ARS" : moneda, { decimales: true }) +
+                  ? formatMonto(Number(montoNormalizado), moneda, { decimales: true }) +
                     (equivalenteArs !== null ? ` ≈ ${formatMonto(equivalenteArs, "ARS")}` : "")
                   : undefined
             }
             hintTone={montoInvalido ? "danger" : "muted"}
           >
             <div className="money-input">
-              <span aria-hidden>{tipo !== "UTILERO" && moneda === "USD" ? "US$" : "$"}</span>
+              <span aria-hidden>{moneda === "USD" ? "US$" : "$"}</span>
               <input
                 ref={montoRef}
                 id="reg-monto"
@@ -413,119 +358,112 @@ export function CargaRapida({
                 placeholder="0"
                 value={monto}
                 aria-invalid={montoInvalido || undefined}
-                onChange={(e) => {
-                  setMonto(e.target.value);
-                  setMontoTocado(true);
-                }}
+                onChange={(e) => setMonto(e.target.value)}
                 onBlur={() => setMonto((m) => formatMontoInput(m))}
               />
             </div>
           </Field>
 
-          {tipo !== "UTILERO" && (
-            <Field label="Fecha" htmlFor="reg-fecha" narrow>
-              <input id="reg-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-            </Field>
-          )}
+          <Field label="Fecha" htmlFor="reg-fecha" narrow>
+            <input id="reg-fecha" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          </Field>
         </div>
 
         {/* Fila 2: forma de pago y comprobante */}
-        {tipo !== "UTILERO" && (
-          <div className="registro-row">
-            <Field label="Forma de pago" auto>
-              <div className="flex flex-wrap gap-2">
-                <Segmented
-                  ariaLabel="Medio de pago"
-                  value={medio}
-                  onChange={(v) => {
-                    setMedio(v);
-                    if (v === "EFECTIVO") setNumeroFactura("");
-                  }}
-                  options={[
-                    { value: "TRANSF", label: "Transferencia" },
-                    { value: "EFECTIVO", label: "Efectivo" },
-                  ]}
-                />
-                <Segmented
-                  ariaLabel="Moneda"
-                  value={moneda}
-                  onChange={(m) => {
-                    setMoneda(m);
-                    // Una cotización solo recibe pagos en su moneda.
-                    const c = compromisos.find((x) => x.id === compromisoId);
-                    if (c && monedaDeMetodo(c.metodoPago) !== m) setCompromisoId("");
-                  }}
-                  options={[
-                    { value: "ARS", label: "ARS" },
-                    { value: "USD", label: "USD" },
-                  ]}
+        <div className="registro-row">
+          <Field label="Forma de pago" auto>
+            <div className="flex flex-wrap gap-2">
+              <Segmented
+                ariaLabel="Medio de pago"
+                value={medio}
+                onChange={(v) => {
+                  setMedio(v);
+                  if (v === "EFECTIVO") setNumeroFactura("");
+                }}
+                options={[
+                  { value: "TRANSF", label: "Transferencia" },
+                  { value: "EFECTIVO", label: "Efectivo" },
+                ]}
+              />
+              <Segmented
+                ariaLabel="Moneda"
+                value={moneda}
+                onChange={(m) => {
+                  setMoneda(m);
+                  // Una cotización solo recibe pagos en su moneda.
+                  const c = compromisos.find((x) => x.id === compromisoId);
+                  if (c && monedaDeMetodo(c.metodoPago) !== m) setCompromisoId("");
+                }}
+                options={[
+                  { value: "ARS", label: "ARS" },
+                  { value: "USD", label: "USD" },
+                ]}
+              />
+            </div>
+          </Field>
+
+          {pideTc && (
+            <Field
+              label="TC del día"
+              htmlFor="reg-tc"
+              narrow
+              hint={
+                tcInvalido
+                  ? "Formato no válido"
+                  : tcNormalizado
+                    ? "ARS por cada USD"
+                    : "Sin TC no suma en los totales en pesos"
+              }
+              hintTone={tcInvalido || !tcNormalizado ? "warning" : "muted"}
+            >
+              <div className="money-input">
+                <span aria-hidden>$</span>
+                <input
+                  id="reg-tc"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="1.200"
+                  value={tipoCambio}
+                  aria-invalid={tcInvalido || undefined}
+                  onChange={(e) => setTipoCambio(e.target.value)}
+                  onBlur={() => setTipoCambio((t) => formatMontoInput(t))}
                 />
               </div>
             </Field>
+          )}
 
-            {pideTc && (
-              <Field
-                label="TC del día"
-                htmlFor="reg-tc"
-                narrow
-                hint={
-                  tcInvalido
-                    ? "Formato no válido"
-                    : tcNormalizado
-                      ? "ARS por cada USD"
-                      : "Sin TC no suma en los totales en pesos"
-                }
-                hintTone={tcInvalido || !tcNormalizado ? "warning" : "muted"}
-              >
-                <div className="money-input">
-                  <span aria-hidden>$</span>
-                  <input
-                    id="reg-tc"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    placeholder="1.200"
-                    value={tipoCambio}
-                    aria-invalid={tcInvalido || undefined}
-                    onChange={(e) => setTipoCambio(e.target.value)}
-                    onBlur={() => setTipoCambio((t) => formatMontoInput(t))}
-                  />
-                </div>
-              </Field>
-            )}
-
-            {(tipo === "PROVEEDOR" || tipo === "INGRESO") && rol !== ROL_COMPROMISO && (
-              <Field
-                label="N° de factura"
-                htmlFor="reg-factura"
-                hint={llevaFactura ? undefined : "Solo con transferencia"}
-              >
-                <input
-                  id="reg-factura"
-                  value={numeroFactura}
-                  maxLength={40}
-                  disabled={!llevaFactura}
-                  placeholder={llevaFactura ? "Ej. A-0001-00012345" : "—"}
-                  onChange={(e) => setNumeroFactura(e.target.value)}
-                />
-              </Field>
-            )}
-
-            <Field label="Concepto" htmlFor="reg-concepto" grow>
+          {(tipo === "PROVEEDOR" || tipo === "INGRESO") && rol !== ROL_COMPROMISO && (
+            <Field
+              label="N° de factura"
+              htmlFor="reg-factura"
+              hint={llevaFactura ? undefined : "Solo con transferencia"}
+            >
               <input
-                id="reg-concepto"
-                value={concepto}
-                placeholder="Opcional"
-                onChange={(e) => setConcepto(e.target.value)}
+                id="reg-factura"
+                value={numeroFactura}
+                maxLength={40}
+                disabled={!llevaFactura}
+                placeholder={llevaFactura ? "Ej. A-0001-00012345" : "—"}
+                onChange={(e) => setNumeroFactura(e.target.value)}
               />
             </Field>
+          )}
 
-            {tipo === "CAJA" && (
-              <Field label="Encargado/a" htmlFor="reg-encargado">
-                <input id="reg-encargado" value={encargado} onChange={(e) => setEncargado(e.target.value)} />
-              </Field>
-            )}
-          </div>
-        )}
+          <Field label="Concepto" htmlFor="reg-concepto" grow>
+            <input
+              id="reg-concepto"
+              value={concepto}
+              placeholder="Opcional"
+              onChange={(e) => setConcepto(e.target.value)}
+            />
+          </Field>
+
+          {tipo === "CAJA" && (
+            <Field label="Encargado/a" htmlFor="reg-encargado">
+              <input id="reg-encargado" value={encargado} onChange={(e) => setEncargado(e.target.value)} />
+            </Field>
+          )}
+        </div>
 
         {/* Imputación a cotización: solo si el proveedor tiene alguna abierta. */}
         {tipo === "PROVEEDOR" && rol === ROL_MOVIMIENTO && cotizacionesProveedor.length > 0 && (
@@ -582,6 +520,199 @@ export function CargaRapida({
             {guardando ? "Guardando…" : rol === ROL_COMPROMISO ? "Registrar cotización" : textos.boton}
           </button>
         </div>
+      </footer>
+    </form>
+  );
+}
+
+type BorradorTarea = { activa: boolean; dias: string; montoManual: string | null };
+const opcionesTarea = Object.entries(TIPO_TAREA).filter(([tipo]) => tipo !== "ARMADO");
+const tareaInicial: BorradorTarea = { activa: false, dias: "1", montoManual: null };
+
+function CargaTareasUtilero({
+  eventoId,
+  utileros,
+  tareasRegistradas,
+  puedeAgregar,
+  puedeEditar,
+}: {
+  eventoId: string;
+  utileros: Utilero[];
+  tareasRegistradas: TareaRegistrada[];
+  puedeAgregar: boolean;
+  puedeEditar: boolean;
+}) {
+  const router = useRouter();
+  const primerCampo = useRef<ComboboxHandle>(null);
+  const envioEnCurso = useRef(false);
+  const [utileroId, setUtileroId] = useState("");
+  const [borrador, setBorrador] = useState<Record<string, BorradorTarea>>({});
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<{ texto: string; campo?: string } | null>(null);
+  const [ultimo, setUltimo] = useState("");
+
+  const utilero = utileros.find((persona) => persona.id === utileroId);
+  const opcionesUtilero = useMemo(() => utileros.map((persona) => ({ value: persona.id, label: persona.nombre })), [utileros]);
+  const registradas = new Set(tareasRegistradas.filter((tarea) => tarea.utileroId === utileroId).map((tarea) => tarea.tipo));
+  if (registradas.has("ARMADO")) registradas.add("ARMADO_1");
+  const opciones = opcionesTarea.map(([tipo, etiqueta]) => ({
+    tipo,
+    etiqueta,
+    registrada: registradas.has(tipo),
+    habilitada: registradas.has(tipo) ? puedeEditar : puedeAgregar,
+  }));
+  const seleccionadas = opciones.flatMap(({ tipo, etiqueta, habilitada, registrada }) => {
+    const tarea = borrador[tipo];
+    if (!tarea?.activa || !habilitada) return [];
+    const usaDias = TAREAS_POR_DIA.has(tipo);
+    const dias = usaDias ? parseDias(tarea.dias) : 1;
+    const sugerido = utilero && dias !== null ? montoSugeridoUtilero(utilero, tipo, dias) : null;
+    const monto = tarea.montoManual ?? (sugerido === "0.00" ? "" : formatMontoInput(sugerido ?? ""));
+    return [{ tipo, etiqueta, registrada, tarea, usaDias, dias, monto }];
+  });
+
+  function cambiarUtilero(id: string) {
+    setUtileroId(id);
+    setError(null);
+    if (id === utileroId) return;
+    setBorrador((actual) => Object.fromEntries(Object.entries(actual).map(([tipo, tarea]) => [tipo, { ...tarea, montoManual: null }])));
+  }
+
+  function actualizarTarea(tipo: string, cambios: Partial<BorradorTarea>) {
+    setBorrador((actual) => ({ ...actual, [tipo]: { ...tareaInicial, ...actual[tipo], ...cambios } }));
+    setError(null);
+  }
+
+  function marcarError(texto: string, campo?: string) {
+    if (campo) document.getElementById(campo)?.focus();
+    setUltimo("");
+    setError({ texto, campo });
+  }
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (envioEnCurso.current) return;
+    if (!utilero) {
+      marcarError("Elegí un utilero.", "reg-utilero");
+      return;
+    }
+    if (seleccionadas.length === 0) {
+      const disponible = opciones.find(({ habilitada }) => habilitada);
+      marcarError(
+        disponible ? "Activá al menos una tarea." : "No hay tareas disponibles con tus permisos para este utilero.",
+        disponible ? `reg-tarea-${disponible.tipo}` : "reg-utilero",
+      );
+      return;
+    }
+
+    const movimientos = [];
+    for (const fila of seleccionadas) {
+      const monto = normalizarMontoAr(fila.monto);
+      if (fila.dias === null) {
+        marcarError(`${fila.etiqueta} admite entre ½ y 60 días, en pasos de medio día.`, `reg-dias-${fila.tipo}`);
+        return;
+      }
+      if (monto === null || parseMontoPositivo(monto) === null) {
+        marcarError(`Ingresá un monto válido mayor a cero para ${fila.etiqueta}.`, `reg-monto-${fila.tipo}`);
+        return;
+      }
+      movimientos.push({ tipo: "UTILERO", utileroId, tipoTarea: fila.tipo, dias: fila.dias, monto });
+    }
+
+    envioEnCurso.current = true;
+    setGuardando(true);
+    setError(null);
+    setUltimo("");
+    try {
+      await enviarMovimientos(eventoId, movimientos);
+      setUltimo(`${movimientos.length === 1 ? "1 tarea guardada" : `${movimientos.length} tareas guardadas`} para ${utilero.nombre}.`);
+      setUtileroId("");
+      setBorrador({});
+      router.refresh();
+      requestAnimationFrame(() => primerCampo.current?.focus());
+    } catch (err) {
+      const texto = err instanceof Error ? err.message : "No se pudieron guardar las tareas";
+      const fila = texto.match(/^Fila (\d+): /);
+      const tarea = fila && seleccionadas[Number(fila[1]) - 1];
+      marcarError(fila && tarea ? `${tarea.etiqueta}. ${texto.slice(fila[0].length)}` : texto);
+    } finally {
+      envioEnCurso.current = false;
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form onSubmit={guardar} className="registro" noValidate aria-labelledby="registro-tareas-titulo" aria-busy={guardando}>
+      <header className="registro-header">
+        <h2 id="registro-tareas-titulo">Cargar tareas de utilero</h2>
+      </header>
+      <fieldset className="registro-body min-w-0" disabled={guardando}>
+        <div className="registro-row max-w-md">
+          <Field label="Utilero" htmlFor="reg-utilero" grow>
+            <Combobox ref={primerCampo} id="reg-utilero" options={opcionesUtilero} value={utileroId} onChange={cambiarUtilero}
+              placeholder="Escribí para buscar…" invalid={error?.campo === "reg-utilero"} />
+          </Field>
+        </div>
+        <div role="group" aria-labelledby="selector-tareas-titulo" className="mt-4">
+          <p id="selector-tareas-titulo" className="field-label">Elegí una o más tareas</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {opciones.map(({ tipo, etiqueta, habilitada, registrada }) => {
+              const activa = habilitada && Boolean(borrador[tipo]?.activa);
+              return (
+                <button key={tipo} id={`reg-tarea-${tipo}`} type="button" aria-pressed={activa} disabled={!habilitada}
+                  className={`chip min-h-9 ${activa ? "is-active" : ""}`} onClick={() => actualizarTarea(tipo, { activa: !activa })}>
+                  {etiqueta}{registrada && !habilitada && " · Cargada"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {seleccionadas.length > 0 && (
+          <div className="mt-4 divide-y divide-neutral-200 border-y border-neutral-200">
+            {seleccionadas.map(({ tipo, etiqueta, registrada, tarea, usaDias, monto }) => (
+              <div key={tipo} className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,6rem)_minmax(0,11rem)] sm:items-center">
+                <div>
+                  <p className="text-sm font-medium text-neutral-900">{etiqueta}</p>
+                  {registrada && <p className="text-xs text-neutral-500">Ya cargada. Al guardar se actualiza.</p>}
+                </div>
+                {usaDias && (
+                  <Field label="Días" htmlFor={`reg-dias-${tipo}`}>
+                    <input id={`reg-dias-${tipo}`} type="number" inputMode="decimal" min="0.5" max="60" step="0.5"
+                      aria-label={`Días de ${etiqueta}`} aria-invalid={error?.campo === `reg-dias-${tipo}` || undefined}
+                      value={tarea.dias} onChange={(e) => actualizarTarea(tipo, { dias: e.target.value })} />
+                  </Field>
+                )}
+                <div className="sm:col-start-3">
+                  <Field label="Monto en ARS" htmlFor={`reg-monto-${tipo}`}>
+                    <div className="money-input">
+                      <span aria-hidden>$</span>
+                      <input id={`reg-monto-${tipo}`} inputMode="decimal" autoComplete="off" placeholder="0"
+                        aria-label={`Monto en ARS de ${etiqueta}`} aria-invalid={error?.campo === `reg-monto-${tipo}` || undefined}
+                        value={monto} onChange={(e) => actualizarTarea(tipo, { montoManual: e.target.value })}
+                        onBlur={() => {
+                          if (tarea.montoManual !== null) {
+                            const formateado = formatMontoInput(tarea.montoManual);
+                            if (formateado !== tarea.montoManual) actualizarTarea(tipo, { montoManual: formateado });
+                          }
+                        }} />
+                    </div>
+                  </Field>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </fieldset>
+      <footer className="registro-footer">
+        <div className="min-h-5 text-[13px]" aria-live="polite">
+          {error && <span className="font-medium text-rose-700">{error.texto}</span>}
+          {ultimo && <span className="font-medium text-emerald-700">{ultimo}</span>}
+        </div>
+        <button type="submit" disabled={guardando} className="btn btn-primary h-10">
+          {guardando && <LoadingSpinner className="h-4 w-4 text-white" />}
+          {guardando ? "Guardando…" : seleccionadas.length === 1 ? "Guardar tarea" : `Guardar${seleccionadas.length ? ` ${seleccionadas.length}` : ""} tareas`}
+        </button>
       </footer>
     </form>
   );

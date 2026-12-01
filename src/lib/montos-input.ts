@@ -72,29 +72,3 @@ export function formatMontoInput(texto: string): string {
   const miles = entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return decimal ? `${miles},${decimal}` : miles;
 }
-
-type TarifasUtilero = {
-  tarifaPorDia: number;
-  tarifaArmado?: number | null;
-  tarifaDesarmeEvento?: number | null;
-  tarifaDesarmeDepo?: number | null;
-  tarifaGuardia?: number | null;
-};
-
-/** Monto sugerido por tarea. Mismo criterio que /api/dias-utilero. */
-export function montoSugeridoUtilero(u: TarifasUtilero, tarea: string, dias: number): number {
-  switch (tarea) {
-    case "ARMADO":
-    case "ARMADO_1":
-    case "ARMADO_2":
-      return u.tarifaArmado ?? u.tarifaPorDia;
-    case "GUARDIA":
-      return u.tarifaGuardia ?? u.tarifaPorDia;
-    case "DESARME_EVENTO":
-      return u.tarifaDesarmeEvento ?? u.tarifaPorDia;
-    case "DESARME_DEPO":
-      return u.tarifaDesarmeDepo ?? u.tarifaPorDia;
-    default:
-      return dias * u.tarifaPorDia;
-  }
-}

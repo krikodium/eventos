@@ -15,8 +15,13 @@ Para una instalación nueva, ejecutar los scripts SQL en este orden:
 5. `prisma/eventos-migration-factura-pagos.sql`
 6. `prisma/eventos-migration-tc-por-movimiento.sql`
 7. `prisma/eventos-migration-vencimientos-proveedor.sql`
+8. `prisma/eventos-migration-lugar-seguro.sql`
+9. `prisma/eventos-migration-auditoria-utileros.sql`
+10. `prisma/eventos-migration-agenda-tareas.sql`
 
 Los scripts están preparados para ejecutarse desde el SQL Editor de Neon.
+En una base existente, aplicar las migraciones de lugar y seguro, auditoría
+de utileros y tareas de agenda antes de desplegar esta versión.
 
 ## Variables de entorno
 

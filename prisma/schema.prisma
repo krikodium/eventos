@@ -51,12 +51,17 @@ model Evento {
   organizadora         String?
   provincia            String?
   localidad            String?
+  lugar                String?
+  direccion            String?
+  seguroBeneficiarios  String?
+  seguroContacto       String?
+  seguroRequisitos     String?
   presupuestoTotal     Float?
   presupuestoNro       String?
   formaPagoAcordada    String?
   honorariosHC         Float?
   viaticosArmado       Float?
-  diasArmado           Int       @default(2) // 1 o 2 días de armado
+  diasArmado           Int       @default(2) // 1 a 3 días de armado
   tipoCambioUsd        Float? // Cotización USD->ARS para pase a pesos (flujo de fondos)
   cajaChicaAsignadaArs Float? // Legado / opcional; la caja se maneja solo con movimientos ingreso–egreso
   createdAt            DateTime  @default(now())
@@ -68,6 +73,37 @@ model Evento {
   ingresos         Ingreso[]
   cajaChica        CajaChicaEvento[]
   presupuestos     Presupuesto[]
+  tareasAgenda     AgendaTarea[]
+}
+
+model AgendaTarea {
+  id            String    @id @default(cuid())
+  claveCreacion String    @unique
+  tipo          String
+  titulo        String
+  fecha         DateTime
+  eventoId      String?
+  evento        Evento?   @relation(fields: [eventoId], references: [id], onDelete: SetNull)
+  creadoPorId   String
+  completadaAt  DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([fecha])
+  @@index([creadoPorId, fecha])
+}
+
+model RegistroAuditoria {
+  id        String   @id @default(cuid())
+  entidad   String
+  entidadId String
+  eventoId  String?
+  usuarioId String
+  accion    String
+  detalle   String
+  createdAt DateTime @default(now())
+
+  @@index([entidad, entidadId])
+  @@index([eventoId])
 }
 
 model Presupuesto {
@@ -218,7 +254,7 @@ model DiaUtilero {
   evento             Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   utileroId          String
   utilero            Utilero  @relation(fields: [utileroId], references: [id])
-  tipo               String   @default("EVENTO") // ARMADO_1 | ARMADO_2 | GUARDIA | DESARME_EVENTO | DESARME_DEPO | EVENTO
+  tipo               String   @default("EVENTO") // ARMADO_1 | ARMADO_2 | ARMADO_3 | GUARDIA | DESARME_EVENTO | DESARME_DEPO | EVENTO | VIATICOS | EXTRA
   dias               Float // Para EVENTO: días; otros: 1
   monto              Float // Precio por tarea (editable)
   montoTransferencia Float? // Legacy

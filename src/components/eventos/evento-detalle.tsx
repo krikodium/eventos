@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PagosProveedores, TcDetalle } from "./pagos-proveedores";
 import { PlanillaUtileros } from "./planilla-utileros";
@@ -9,8 +10,7 @@ import { etiquetasIngresos } from "@/lib/ingresos";
 import { formatMonto, monedaDeMetodo } from "@/lib/montos-input";
 import { CompromisosProveedorEmpleado, type CompromisoResumen } from "./compromisos-proveedor-empleado";
 import type { EventosPermisos } from "@/lib/permisos";
-import { esMovimientoPago } from "@/lib/pagos-proveedor-utils";
-import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
+import { sumarImportesArsSeguro } from "@/lib/cartera-eventos";
 
 type Evento = {
   id: string;
@@ -43,6 +43,9 @@ type Evento = {
     anticipo: number;
     montoTransferencia: number | null;
     montoEfectivo: number | null;
+    metodoTransferencia: string | null;
+    metodoEfectivo: string | null;
+    utilero: { id: string; nombre: string };
   }>;
   diasArmado?: number;
   cajaChica?: Array<{
@@ -67,16 +70,6 @@ type Evento = {
   }>;
 };
 
-/** USD a pesos con el TC del movimiento, o el de respaldo del evento. */
-function montoEnPesos(
-  m: { monto: number; metodoPago?: string; tipoCambio?: number | null },
-  tcEvento: number
-): number {
-  if (!m.metodoPago?.endsWith("_USD")) return m.monto;
-  const tc = m.tipoCambio && m.tipoCambio > 0 ? m.tipoCambio : tcEvento;
-  return tc ? m.monto * tc : 0;
-}
-
 type TabId = "pagos" | "utileros" | "caja" | "ingresos";
 
 type Props = {
@@ -88,11 +81,12 @@ type Props = {
   /** Saldo de caja por moneda, calculado en el servidor. */
   saldosCaja: { saldoArs: string; saldoUsd: string };
   isAdmin: boolean;
+  verMovimientos: boolean;
   /** Sección activa, decidida por la URL en la página. */
   seccion: "cobros" | "pagos" | "utileros" | "caja";
 };
 
-export function EventoDetalle({ evento, permisos, compromisosResumen, proveedores, saldosCaja, isAdmin, seccion }: Props) {
+export function EventoDetalle({ evento, permisos, compromisosResumen, proveedores, saldosCaja, isAdmin, verMovimientos, seccion }: Props) {
   const router = useRouter();
 
   const verPagos =
@@ -146,72 +140,25 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
   // Seña/anticipo van sin número; los pagos se numeran por fecha.
   const etiquetaIngreso = etiquetasIngresos(evento.ingresos);
 
-  const [verEnPesos, setVerEnPesos] = useState(false);
-  const tc = evento.tipoCambioUsd ?? 0;
-
-  const pagosMovimiento = evento.pagosProveedores.filter(esMovimientoPago);
-  const mostrarBloqueTc = permisos.eventoEditarTipoCambio || permisos.eventoVerFlujoPesos;
-
-  // Flujo en pesos: cada movimiento USD con su TC (o el de respaldo). Lo que no
-  // tiene ninguno no se puede convertir y se cuenta aparte.
-  const enPesos = (m: { monto: number; metodoPago?: string | null; tipoCambio?: number | null }) =>
-    montoEnPesos({ ...m, metodoPago: m.metodoPago ?? undefined }, tc);
-  const sinTc = (m: { metodoPago?: string | null; tipoCambio?: number | null }) =>
-    Boolean(m.metodoPago?.endsWith("_USD")) && !(m.tipoCambio && m.tipoCambio > 0) && !(tc > 0);
-  const cajaEgresos = (evento.cajaChica ?? []).filter((c) => cajaSentidoEsEgreso(c.sentido));
-  const flujoIngresos = evento.ingresos.reduce((s, i) => s + enPesos(i), 0);
-  const flujoEgresos =
-    pagosMovimiento.reduce((s, p) => s + enPesos(p), 0) +
-    cajaEgresos.reduce((s, c) => s + enPesos(c), 0) +
-    evento.diasUtileros.reduce((s, d) => s + d.monto, 0);
-  const flujoSinTc = [...evento.ingresos, ...pagosMovimiento, ...cajaEgresos].filter(sinTc).length;
+  const editarTc = isAdmin && permisos.eventoEditarTipoCambio;
 
   return (
     <div>
-      {mostrarBloqueTc && (
+      {(editarTc || verMovimientos) && (
         <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
-          {permisos.eventoEditarTipoCambio && (
+          {editarTc && (
             <EditorTipoCambioUsd
               key={String(evento.tipoCambioUsd ?? "")}
               eventoId={evento.id}
               tipoCambioUsd={evento.tipoCambioUsd}
             />
           )}
-          {permisos.eventoVerFlujoPesos && (
-            <button
-              type="button"
-              aria-pressed={verEnPesos}
-              onClick={() => setVerEnPesos(!verEnPesos)}
-              className={`chip h-9 ${verEnPesos ? "is-active" : ""}`}
-            >
-              Flujo en pesos
-            </button>
+          {verMovimientos && (
+            <Link href={`/eventos/${evento.id}#movimientos`} className="chip h-9">
+              Ver movimientos
+            </Link>
           )}
         </div>
-      )}
-
-      {permisos.eventoVerFlujoPesos && verEnPesos && (
-        <dl className="mb-4 flex flex-wrap gap-x-8 gap-y-2 rounded-xl border border-neutral-200 bg-white px-5 py-3 text-[13px]">
-          <div className="flex gap-2">
-            <dt className="text-neutral-500">Ingresos</dt>
-            <dd className="font-semibold tabular-nums text-emerald-700">{formatMonto(flujoIngresos, "ARS")}</dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="text-neutral-500">Egresos</dt>
-            <dd className="font-semibold tabular-nums text-neutral-900">{formatMonto(flujoEgresos, "ARS")}</dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="text-neutral-500">Neto</dt>
-            <dd className={`font-semibold tabular-nums ${flujoIngresos - flujoEgresos < 0 ? "text-rose-700" : "text-neutral-900"}`}>
-              {formatMonto(flujoIngresos - flujoEgresos, "ARS")}
-            </dd>
-          </div>
-          {flujoSinTc > 0 && (
-            <p className="text-amber-700">
-              {flujoSinTc} movimiento{flujoSinTc === 1 ? "" : "s"} en USD sin TC no {flujoSinTc === 1 ? "entra" : "entran"}.
-            </p>
-          )}
-        </dl>
       )}
 
       <div>
@@ -244,11 +191,13 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
             diasArmado={evento.diasArmado ?? 2}
             diasUtileros={evento.diasUtileros}
             utilerosEnEvento={evento.utilerosEnEvento ?? []}
-            puedeEditarDiasArmado={permisos.planillaUtilerosEditarDiasArmado}
+            puedeEditarDiasArmado={isAdmin && permisos.planillaUtilerosEditarDiasArmado}
+            puedeAgregarTareas={permisos.planillaUtilerosAgregar}
             puedeEditarMontosTarea={permisos.planillaUtilerosEditarTareas}
             puedeVerColumnasPago={permisos.planillaUtilerosVerPagosDetalle}
+            puedeRegistrarEfectivo={isAdmin}
             onDiasArmadoChange={
-              permisos.planillaUtilerosEditarDiasArmado ? handleDiasArmadoChange : undefined
+              isAdmin && permisos.planillaUtilerosEditarDiasArmado ? handleDiasArmadoChange : undefined
             }
           />
         )}
@@ -363,12 +312,8 @@ function ListaCobros({
   const ordenados = [...ingresos].sort(
     (a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime()
   );
-  const totalArs = ingresos
-    .filter((i) => monedaDeMetodo(i.metodoPago) === "ARS")
-    .reduce((s, i) => s + i.monto, 0);
-  const totalUsd = ingresos
-    .filter((i) => monedaDeMetodo(i.metodoPago) === "USD")
-    .reduce((s, i) => s + i.monto, 0);
+  const totalArs = sumarImportesArsSeguro(ingresos.filter(i => monedaDeMetodo(i.metodoPago) === "ARS").map(i => i.monto));
+  const totalUsd = sumarImportesArsSeguro(ingresos.filter(i => monedaDeMetodo(i.metodoPago) === "USD").map(i => i.monto));
 
   if (ingresos.length === 0) {
     return (

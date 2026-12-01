@@ -2,30 +2,9 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseDias, parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
-
-const TIPOS_VALIDOS = ["ARMADO_1", "ARMADO_2", "ARMADO", "GUARDIA", "DESARME_EVENTO", "DESARME_DEPO", "EVENTO"];
-
-function getMontoDefault(
-  utilero: { tarifaPorDia: number; tarifaArmado: number | null; tarifaDesarmeEvento: number | null; tarifaDesarmeDepo: number | null; tarifaGuardia: number | null },
-  tipo: string,
-  dias: number
-): number {
-  switch (tipo) {
-    case "ARMADO_1":
-    case "ARMADO_2":
-    case "ARMADO":
-      return utilero.tarifaArmado ?? utilero.tarifaPorDia;
-    case "GUARDIA":
-      return utilero.tarifaGuardia ?? utilero.tarifaPorDia;
-    case "DESARME_EVENTO":
-      return utilero.tarifaDesarmeEvento ?? utilero.tarifaPorDia;
-    case "DESARME_DEPO":
-      return utilero.tarifaDesarmeDepo ?? utilero.tarifaPorDia;
-    case "EVENTO":
-    default:
-      return dias * utilero.tarifaPorDia;
-  }
-}
+import { esTipoTarea } from "@/lib/estados";
+import { montoSugeridoUtilero } from "@/lib/tarifas-utileros";
+import { bloquearEventoParaTareas, ErrorTareaUtilero, guardarTareaUtilero, respuestaTarea } from "@/lib/tareas-utileros";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -36,27 +15,33 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const { eventoId, utileroId, dias, tipo, monto, montoTransferencia, montoEfectivo } = body;
-    if (!eventoId || !utileroId || dias == null) {
+    const body = await req.json().catch(() => null);
+    const { eventoId, utileroId, dias, tipo, monto, montoTransferencia, montoEfectivo } = body ?? {};
+    if (typeof eventoId !== "string" || !eventoId.trim() || typeof utileroId !== "string" || !utileroId.trim() || dias == null) {
       return NextResponse.json(
         { error: "Faltan campos: eventoId, utileroId, dias" },
         { status: 400 }
       );
     }
-    const tipoFinal = TIPOS_VALIDOS.includes(tipo) ? tipo : "EVENTO";
+    const tipoFinal = tipo ?? "EVENTO";
+    if (!esTipoTarea(tipoFinal)) {
+      return NextResponse.json({ error: "Tipo de tarea inválido" }, { status: 400 });
+    }
 
     const utilero = await prisma.utilero.findUnique({ where: { id: utileroId } });
     if (!utilero) return NextResponse.json({ error: "Utilero no encontrado" }, { status: 404 });
 
-    const diasNum = parseDias(dias);
+    const esAdicional = tipoFinal === "VIATICOS" || tipoFinal === "EXTRA";
+    const diasNum = esAdicional ? 1 : parseDias(dias);
     if (diasNum === null) {
       return NextResponse.json({ error: "Los días deben ser mayores a cero (de a medio día)" }, { status: 400 });
     }
-    const montoFinal =
-      monto != null && monto !== ""
-        ? parseMontoNoNegativo(monto)
-        : getMontoDefault(utilero, tipoFinal, diasNum);
+    if (esAdicional && (monto == null || monto === "")) {
+      return NextResponse.json({ error: "Ingresá el monto del viático o extra" }, { status: 400 });
+    }
+    const montoFinal = parseMontoNoNegativo(
+      monto != null && monto !== "" ? monto : montoSugeridoUtilero(utilero, tipoFinal, diasNum),
+    );
     if (montoFinal === null) {
       return NextResponse.json({ error: "Monto inválido" }, { status: 400 });
     }
@@ -65,12 +50,6 @@ export async function POST(req: Request) {
     if (!transf.ok || !efect.ok) {
       return NextResponse.json({ error: "Monto de pago inválido" }, { status: 400 });
     }
-
-    const existing = await prisma.diaUtilero.findUnique({
-      where: {
-        eventoId_utileroId_tipo: { eventoId, utileroId, tipo: tipoFinal },
-      },
-    });
 
     // Pagos por tarea: no sumamos, reemplazamos/creamos
     const data: {
@@ -96,24 +75,17 @@ export async function POST(req: Request) {
       data.montoEfectivo = efect.valor ?? null;
     }
 
-    const diaUtilero = existing
-      ? await prisma.diaUtilero.update({
-          where: { id: existing.id },
-          data,
-        })
-      : await prisma.diaUtilero.create({
-          data: {
-            eventoId,
-            utileroId,
-            dias: data.dias,
-            monto: data.monto,
-            tipo: tipoFinal,
-            montoTransferencia: data.montoTransferencia ?? null,
-            montoEfectivo: data.montoEfectivo ?? null,
-          },
-        });
-    return NextResponse.json(diaUtilero);
+    const tarea = await prisma.$transaction(async (tx) => {
+      await bloquearEventoParaTareas(tx, eventoId);
+      return guardarTareaUtilero(tx, { eventoId, utileroId, tipo: tipoFinal }, data, {
+        agregar: perm.planillaUtilerosAgregar,
+        editar: perm.planillaUtilerosEditarTareas,
+        usuarioId: session.user.id,
+      });
+    });
+    return NextResponse.json(respuestaTarea(tarea, perm.planillaUtilerosVerPagosDetalle));
   } catch (err) {
+    if (err instanceof ErrorTareaUtilero) return NextResponse.json({ error: err.message }, { status: err.status });
     console.error(err);
     return NextResponse.json({ error: "Error al registrar tarea" }, { status: 500 });
   }

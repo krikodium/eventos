@@ -3,6 +3,7 @@ import { esTipoIngresoValido } from "./ingresos";
 import { fechaDesdeInput, validarFechaLimite } from "./fechas";
 import { CAJA_SENTIDO_EGRESO, CAJA_SENTIDO_INGRESO } from "./caja-chica-pesos";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "./pagos-proveedor-utils";
+import { esTipoTarea } from "./estados";
 
 /**
  * Validación de un lote de movimientos cargados de una sola vez.
@@ -65,16 +66,6 @@ export type ResultadoLote =
   | { ok: true; movimientos: MovimientoValidado[] }
   | { ok: false; fila: number; error: string };
 
-const TAREAS_VALIDAS = new Set([
-  "ARMADO",
-  "ARMADO_1",
-  "ARMADO_2",
-  "GUARDIA",
-  "EVENTO",
-  "DESARME_EVENTO",
-  "DESARME_DEPO",
-]);
-
 function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor.trim() : null;
 }
@@ -115,24 +106,32 @@ export function validarLote(filas: unknown): ResultadoLote {
   }
 
   const movimientos: MovimientoValidado[] = [];
+  const tareasEnLote = new Set<string>();
 
   for (let i = 0; i < filas.length; i++) {
-    const fila = filas[i] as FilaLote;
     const nro = i + 1;
+    const entrada = filas[i];
+    if (!entrada || typeof entrada !== "object" || Array.isArray(entrada)) {
+      return { ok: false, fila: nro, error: "Movimiento inválido" };
+    }
+    const fila = entrada as FilaLote;
     const tipo = fila.tipo;
 
     if (tipo === "UTILERO") {
       const utileroId = texto(fila.utileroId);
       if (!utileroId) return { ok: false, fila: nro, error: "Falta el utilero" };
-      const tipoTarea = texto(fila.tipoTarea) ?? "EVENTO";
-      if (!TAREAS_VALIDAS.has(tipoTarea)) {
+      const tipoTarea = fila.tipoTarea ?? "EVENTO";
+      if (!esTipoTarea(tipoTarea)) {
         return { ok: false, fila: nro, error: "Tipo de tarea inválido" };
       }
+      const clave = JSON.stringify([utileroId, tipoTarea === "ARMADO" ? "ARMADO_1" : tipoTarea]);
+      if (tareasEnLote.has(clave)) return { ok: false, fila: nro, error: "La tarea del utilero está repetida" };
+      tareasEnLote.add(clave);
       const monto = parseMontoPositivo(fila.monto);
       if (monto === null) {
         return { ok: false, fila: nro, error: "El monto debe ser mayor a cero" };
       }
-      const dias = parseDias(fila.dias ?? 1);
+      const dias = tipoTarea === "VIATICOS" || tipoTarea === "EXTRA" ? 1 : parseDias(fila.dias ?? 1);
       if (dias === null) {
         return { ok: false, fila: nro, error: "Los días deben ser mayores a cero (de a medio día)" };
       }

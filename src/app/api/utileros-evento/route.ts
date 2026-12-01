@@ -1,48 +1,39 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { parseMontoOpcional } from "@/lib/metodos-pago";
+import { guardarPagoUtilero, validarPagoUtilero } from "@/lib/pagos-utileros";
 
 export async function POST(req: Request) {
   const session = await auth();
-  if (!session?.user?.permisos?.planillaUtilerosVerPagosDetalle) {
+  if (!session?.user?.id || !session.user.permisos?.planillaUtilerosVerPagosDetalle) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  const usuario = session.user;
 
   try {
-    const body = await req.json();
-    const { eventoId, utileroId, anticipo, montoTransferencia, montoEfectivo } = body;
-    if (!eventoId || !utileroId) {
+    const body = await req.json().catch(() => null);
+    const { eventoId, utileroId } = body ?? {};
+    if (typeof eventoId !== "string" || !eventoId.trim() || typeof utileroId !== "string" || !utileroId.trim()) {
       return NextResponse.json({ error: "Faltan eventoId o utileroId" }, { status: 400 });
     }
-
-    const ant = parseMontoOpcional(anticipo);
-    const transf = parseMontoOpcional(montoTransferencia);
-    const efect = parseMontoOpcional(montoEfectivo);
-    if (!ant.ok || !transf.ok || !efect.ok) {
-      return NextResponse.json({ error: "Algún monto no es válido" }, { status: 400 });
+    if (body.montoEfectivo !== undefined && usuario.role !== "ADMIN") {
+      return NextResponse.json({ error: "Solo un administrador puede registrar efectivo entregado" }, { status: 403 });
     }
-    const data = {
-      anticipo: ant.valor ?? 0,
-      montoTransferencia: transf.valor ?? null,
-      montoEfectivo: efect.valor ?? null,
-    };
+    const validacion = validarPagoUtilero(body);
+    if (!validacion.ok) return NextResponse.json({ error: validacion.error }, { status: 400 });
 
-    const existing = await prisma.utileroEnEvento.findUnique({
-      where: { eventoId_utileroId: { eventoId, utileroId } },
+    const pago = await prisma.$transaction(async tx => {
+      // Bloquea también la primera carga, cuando aún no existe una fila de pago.
+      const evento = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Evento" WHERE "id" = ${eventoId} FOR UPDATE`;
+      if (!evento.length) return null;
+      const utilero = await tx.utilero.findUnique({ where: { id: utileroId }, select: { id: true } });
+      if (!utilero) return null;
+      const antes = await tx.utileroEnEvento.findUnique({ where: { eventoId_utileroId: { eventoId, utileroId } } });
+      return guardarPagoUtilero(tx, eventoId, utileroId, antes, validacion.datos, usuario.id);
     });
-
-    const utileroEnEvento = existing
-      ? await prisma.utileroEnEvento.update({
-          where: { id: existing.id },
-          data,
-        })
-      : await prisma.utileroEnEvento.create({
-          data: { eventoId, utileroId, ...data },
-        });
-    return NextResponse.json(utileroEnEvento);
+    return pago ? NextResponse.json(pago) : NextResponse.json({ error: "Evento o utilero no encontrado" }, { status: 404 });
   } catch (err) {
-    console.error(err);
+    console.error("POST utileros-evento:", err);
     return NextResponse.json({ error: "Error al guardar" }, { status: 500 });
   }
 }

@@ -1,41 +1,39 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { parseMontoOpcional } from "@/lib/metodos-pago";
+import { guardarPagoUtilero, validarPagoUtilero } from "@/lib/pagos-utileros";
 
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
-  if (!session?.user?.permisos?.planillaUtilerosVerPagosDetalle) {
+  if (!session?.user?.id || !session.user.permisos?.planillaUtilerosVerPagosDetalle) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+  const usuario = session.user;
 
   try {
     const { id } = await params;
-    const body = await req.json();
-    const { anticipo, montoTransferencia, montoEfectivo } = body;
-
-    const data: Record<string, unknown> = {};
-    for (const [campo, valor] of Object.entries({ anticipo, montoTransferencia, montoEfectivo })) {
-      const r = parseMontoOpcional(valor);
-      if (!r.ok) return NextResponse.json({ error: "Algún monto no es válido" }, { status: 400 });
-      // El anticipo no admite null en la base: borrarlo es volverlo a cero.
-      if (r.valor !== undefined) data[campo] = campo === "anticipo" ? (r.valor ?? 0) : r.valor;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Datos de pago inválidos" }, { status: 400 });
     }
-
-    if (Object.keys(data).length === 0) {
-      return NextResponse.json({ error: "No hay campos para actualizar" }, { status: 400 });
+    if (body.montoEfectivo !== undefined && usuario.role !== "ADMIN") {
+      return NextResponse.json({ error: "Solo un administrador puede registrar efectivo entregado" }, { status: 403 });
     }
+    const validacion = validarPagoUtilero(body);
+    if (!validacion.ok) return NextResponse.json({ error: validacion.error }, { status: 400 });
 
-    const utileroEnEvento = await prisma.utileroEnEvento.update({
-      where: { id },
-      data,
+    const pago = await prisma.$transaction(async tx => {
+      const registro = await tx.utileroEnEvento.findUnique({ where: { id }, select: { eventoId: true } });
+      if (!registro) return null;
+      // Usa el mismo bloqueo que el alta/edición por evento y utilero del POST.
+      await tx.$queryRaw`SELECT "id" FROM "Evento" WHERE "id" = ${registro.eventoId} FOR UPDATE`;
+      const antes = await tx.utileroEnEvento.findUnique({ where: { id } });
+      if (!antes) return null;
+      return guardarPagoUtilero(tx, antes.eventoId, antes.utileroId, antes, validacion.datos, usuario.id);
     });
-    return NextResponse.json(utileroEnEvento);
+    return pago ? NextResponse.json(pago) : NextResponse.json({ error: "Pago de utilero no encontrado" }, { status: 404 });
   } catch (err) {
-    console.error(err);
+    console.error("PATCH utileros-evento:", err);
     return NextResponse.json({ error: "Error al actualizar" }, { status: 500 });
   }
 }
