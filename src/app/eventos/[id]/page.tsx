@@ -122,9 +122,10 @@ export default async function EventoPage({ params, searchParams }: {
       })));
     }
     // Jornales de utileros: costo devengado del evento en ARS (un egreso por
-    // utilero, a la fecha del evento). Con solo totales entra igual que las demás
-    // fuentes; en el detalle, solo para quien puede ver montos de utileros.
-    if (soloTotales || verMontosUtileros) {
+    // utilero, a la fecha del evento). Solo para quien puede ver montos de
+    // utileros, también en la vista de solo totales: la suma ya es un monto de
+    // utileros. Sin ese permiso el resumen se marca como parcial.
+    if (verMontosUtileros) {
       const porUtilero = new Map<string, { nombre: string; total: Prisma.Decimal; tareas: number }>();
       for (const t of evento.diasUtileros) {
         const g = porUtilero.get(t.utileroId) ?? { nombre: t.utilero.nombre, total: new Prisma.Decimal(0), tareas: 0 };
