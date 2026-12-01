@@ -1,67 +1,91 @@
 import { Navbar } from "@/components/layout/navbar";
 import type { ComponentPropsWithoutRef } from "react";
 
-type PageSkeletonVariant = "dashboard" | "list" | "form" | "detail";
+/**
+ * Skeleton de ruta para los `loading.tsx`. Plano y neutro, con la misma geometría que la página real:
+ * mismo <main> que <AppShell>, encabezado sin tarjeta (como <PageHeader>), banda de métricas y superficies.
+ *
+ *   export default function Loading() { return <PageSkeleton variant="list" />; }
+ *
+ * Variantes: dashboard (Inicio, Reportes, Finanzas) · list (listados) · form (altas y editores)
+ * · detail (detalle de evento, fichas) · finance (Caja chica).
+ */
+
+type PageSkeletonVariant = "dashboard" | "list" | "form" | "detail" | "finance";
 
 function Bone({ className = "", ...props }: ComponentPropsWithoutRef<"div">) {
   return <div className={`skeleton-bone ${className}`} aria-hidden="true" {...props} />;
 }
 
-function HeaderSkeleton() {
+function HeaderSkeleton({ actions = true }: { actions?: boolean }) {
   return (
-    <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8">
-      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-        <div className="max-w-2xl space-y-4">
-          <Bone className="h-3 w-24 rounded-full" />
-          <Bone className="h-9 w-full max-w-md rounded-xl" />
-          <Bone className="h-4 w-full max-w-xl rounded-lg" />
-          <Bone className="h-4 w-3/4 max-w-lg rounded-lg" />
-        </div>
-        <Bone className="h-10 w-44 rounded-full" />
+    <div className="mb-8 flex flex-col gap-5 pt-1 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0 flex-1 space-y-3">
+        <Bone className="h-3 w-28" />
+        <Bone className="h-9 w-full max-w-sm" />
+        <Bone className="h-4 w-full max-w-xl" />
       </div>
-    </section>
+      {actions ? <Bone className="h-11 w-40 rounded-xl" /> : null}
+    </div>
   );
+}
+
+function KpiSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div className="kpi-band mb-6" style={{ "--kpi-cols": String(count) } as React.CSSProperties}>
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="kpi space-y-2">
+          <Bone className="h-3 w-20" />
+          <Bone className="h-7 w-28" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Rows({ count = 6 }: { count?: number }) {
+  return (
+    <div className="divide-y divide-neutral-100">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="grid grid-cols-[1fr_auto] items-center gap-4 px-5 py-4 md:grid-cols-[1.4fr_1fr_0.7fr_auto]">
+          <div className="space-y-2">
+            <Bone className="h-4 w-48 max-w-full" />
+            <Bone className="h-3 w-28" />
+          </div>
+          <Bone className="hidden h-4 w-32 md:block" />
+          <Bone className="hidden h-6 w-20 rounded-full md:block" />
+          <Bone className="h-9 w-9 rounded-[10px]" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionTitle() {
+  return <Bone className="mb-3 h-5 w-40" />;
 }
 
 function DashboardSkeleton() {
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <Bone className="h-4 w-28 rounded-lg" />
-              <Bone className="h-10 w-10 rounded-xl" />
+      <KpiSkeleton />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section>
+          <SectionTitle />
+          <div className="surface p-5">
+            <div className="flex h-56 items-end gap-4 border-b border-neutral-100 px-2">
+              {[38, 66, 48, 82, 58, 74].map((h, i) => (
+                <Bone key={i} className="flex-1 rounded-b-none" style={{ height: `${h}%` }} />
+              ))}
             </div>
-            <Bone className="mt-7 h-8 w-32 rounded-lg" />
-            <Bone className="mt-3 h-3 w-20 rounded-full" />
           </div>
-        ))}
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[1.45fr_0.55fr]">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <Bone className="h-5 w-48 rounded-lg" />
-          <Bone className="mt-3 h-3 w-72 max-w-full rounded-full" />
-          <div className="mt-8 flex h-64 items-end gap-4 border-b border-slate-100 px-3">
-            {[38, 66, 48, 82, 58, 74].map((height, index) => (
-              <Bone key={index} className="flex-1 rounded-t-xl" style={{ height: `${height}%` }} />
-            ))}
+        </section>
+        <section>
+          <SectionTitle />
+          <div className="surface">
+            <Rows count={4} />
           </div>
-        </div>
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <Bone className="h-5 w-36 rounded-lg" />
-          <div className="mt-7 space-y-5">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="flex items-center gap-3">
-                <Bone className="h-10 w-10 shrink-0 rounded-xl" />
-                <div className="flex-1 space-y-2">
-                  <Bone className="h-3 w-4/5 rounded-full" />
-                  <Bone className="h-3 w-2/5 rounded-full" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        </section>
       </div>
     </>
   );
@@ -69,63 +93,51 @@ function DashboardSkeleton() {
 
 function ListSkeleton() {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-      <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-2">
-          <Bone className="h-5 w-48 rounded-lg" />
-          <Bone className="h-3 w-64 max-w-full rounded-full" />
-        </div>
-        <div className="flex gap-3">
-          <Bone className="h-10 w-36 rounded-xl" />
-          <Bone className="h-10 w-28 rounded-xl" />
-        </div>
+    <>
+      <KpiSkeleton />
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Bone className="h-11 w-full max-w-xs rounded-xl" />
+        <Bone className="h-11 w-36 rounded-xl" />
       </div>
-      <div className="divide-y divide-slate-100">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div key={index} className="grid grid-cols-[auto_1fr_auto] items-center gap-4 p-5 md:grid-cols-[auto_1.4fr_1fr_0.7fr_auto]">
-            <Bone className="h-11 w-11 rounded-xl" />
-            <div className="space-y-2">
-              <Bone className="h-4 w-44 max-w-full rounded-lg" />
-              <Bone className="h-3 w-28 rounded-full" />
-            </div>
-            <Bone className="hidden h-4 w-36 rounded-lg md:block" />
-            <Bone className="hidden h-7 w-24 rounded-full md:block" />
-            <Bone className="h-9 w-9 rounded-lg" />
-          </div>
-        ))}
+      <div className="surface">
+        <Rows />
       </div>
-    </section>
+    </>
+  );
+}
+
+function Fields({ count = 6 }: { count?: number }) {
+  return (
+    <div className="grid gap-5 md:grid-cols-2">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className={i === 0 ? "space-y-2 md:col-span-2" : "space-y-2"}>
+          <Bone className="h-3 w-24" />
+          <Bone className="h-11 w-full rounded-xl" />
+        </div>
+      ))}
+    </div>
   );
 }
 
 function FormSkeleton() {
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm sm:p-8">
-        <Bone className="h-5 w-48 rounded-lg" />
-        <Bone className="mt-3 h-3 w-80 max-w-full rounded-full" />
-        <div className="mt-8 grid gap-6 md:grid-cols-2">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className={index === 0 ? "space-y-3 md:col-span-2" : "space-y-3"}>
-              <Bone className="h-3 w-24 rounded-full" />
-              <Bone className="h-12 w-full rounded-xl" />
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section>
+        <SectionTitle />
+        <div className="surface p-5 sm:p-6">
+          <Fields />
+        </div>
+      </section>
+      <aside>
+        <SectionTitle />
+        <div className="surface space-y-4 p-5">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="flex items-center justify-between gap-4">
+              <Bone className="h-3 w-24" />
+              <Bone className="h-4 w-20" />
             </div>
           ))}
         </div>
-      </section>
-      <aside className="space-y-5">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <Bone className="h-5 w-36 rounded-lg" />
-          <div className="mt-6 space-y-4">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="flex items-center justify-between gap-4">
-                <Bone className="h-3 w-24 rounded-full" />
-                <Bone className="h-4 w-20 rounded-lg" />
-              </div>
-            ))}
-          </div>
-        </div>
-        <Bone className="h-12 w-full rounded-xl" />
       </aside>
     </div>
   );
@@ -133,39 +145,68 @@ function FormSkeleton() {
 
 function DetailSkeleton() {
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="space-y-6">
-        <DashboardSkeleton />
-      </div>
-      <aside className="space-y-5">
-        {Array.from({ length: 2 }).map((_, index) => (
-          <div key={index} className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-            <Bone className="h-5 w-36 rounded-lg" />
-            <div className="mt-6 space-y-4">
-              {Array.from({ length: 4 }).map((__, row) => (
-                <Bone key={row} className="h-4 w-full rounded-lg" />
-              ))}
-            </div>
-          </div>
+    <>
+      <div className="mb-6 flex gap-1 border-b border-neutral-200 py-2">
+        {[72, 64, 60, 72, 84].map((w, i) => (
+          <Bone key={i} className="h-9 rounded-lg" style={{ width: w }} />
         ))}
-      </aside>
-    </div>
+      </div>
+      <KpiSkeleton />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section>
+          <SectionTitle />
+          <div className="surface">
+            <Rows count={5} />
+          </div>
+        </section>
+        <aside>
+          <SectionTitle />
+          <div className="surface space-y-4 p-5">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Bone key={i} className="h-4 w-full" />
+            ))}
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function FinanceSkeleton() {
+  return (
+    <>
+      <KpiSkeleton count={2} />
+      <div className="grid gap-6 xl:grid-cols-2">
+        <section>
+          <SectionTitle />
+          <div className="surface p-5 sm:p-6">
+            <Fields count={4} />
+            <Bone className="mt-6 h-11 w-full rounded-xl" />
+          </div>
+        </section>
+        <section>
+          <SectionTitle />
+          <div className="surface">
+            <Rows count={5} />
+          </div>
+        </section>
+      </div>
+    </>
   );
 }
 
 export function PageSkeleton({ variant = "list" }: { variant?: PageSkeletonVariant }) {
   return (
-    <div className="min-h-screen bg-background" role="status" aria-live="polite" aria-busy="true">
+    <div className="min-h-screen bg-background">
       <Navbar />
-      <main className="route-skeleton mx-auto max-w-[1480px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <span className="sr-only">Cargando contenido</span>
-        <div className="space-y-6">
-          <HeaderSkeleton />
-          {variant === "dashboard" && <DashboardSkeleton />}
-          {variant === "list" && <ListSkeleton />}
-          {variant === "form" && <FormSkeleton />}
-          {variant === "detail" && <DetailSkeleton />}
-        </div>
+      <main className="route-skeleton app-main px-4 pt-6 pb-12 sm:px-6 lg:pt-10" aria-busy="true">
+        <p role="status" className="sr-only">Cargando contenido…</p>
+        <HeaderSkeleton actions={variant !== "detail"} />
+        {variant === "dashboard" && <DashboardSkeleton />}
+        {variant === "list" && <ListSkeleton />}
+        {variant === "form" && <FormSkeleton />}
+        {variant === "detail" && <DetailSkeleton />}
+        {variant === "finance" && <FinanceSkeleton />}
       </main>
     </div>
   );

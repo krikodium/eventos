@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 
 /**
- * Confirmación propia en reemplazo de window.confirm.
+ * Confirmación propia en reemplazo de window.confirm. Usa <Dialog> por debajo.
  *
  * Uso:
  *   const [confirmar, dialogo] = useConfirm();
@@ -11,7 +13,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *   …
  *   return <>{dialogo}…</>;
  *
- * Usa <dialog> nativo: foco atrapado, Escape cierra y el fondo queda inerte.
+ * El foco arranca en el primer botón (Cancelar): Enter sin mirar nunca confirma algo destructivo.
+ * `cancelar: null` deja un solo botón (sirve como reemplazo de window.alert).
  */
 
 type Opciones = {
@@ -39,51 +42,28 @@ export function useConfirm(): [(o: Opciones) => Promise<boolean>, React.ReactNod
     setOpciones(null);
   }, []);
 
-  const dialogo = opciones ? <Dialogo opciones={opciones} onCerrar={cerrar} /> : null;
-  return [confirmar, dialogo];
-}
-
-function Dialogo({ opciones, onCerrar }: { opciones: Opciones; onCerrar: (v: boolean) => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-
-  return (
-    <dialog
-      ref={ref}
+  const dialogo = opciones ? (
+    <Dialog
+      open
+      size="sm"
+      showClose={false}
       className="confirm-dialog"
-      aria-labelledby="confirm-titulo"
-      onCancel={(e) => {
-        e.preventDefault();
-        onCerrar(false);
-      }}
-      onClick={(e) => {
-        // Click en el fondo (fuera de la caja) cancela.
-        if (e.target === ref.current) onCerrar(false);
-      }}
-    >
-      <div className="confirm-dialog-box">
-        <h2 id="confirm-titulo">{opciones.titulo}</h2>
-        {opciones.detalle && <p>{opciones.detalle}</p>}
-        <div className="confirm-dialog-actions">
+      onClose={() => cerrar(false)}
+      title={opciones.titulo}
+      description={opciones.detalle}
+      footer={
+        <>
           {opciones.cancelar !== null && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onCerrar(false)}>
+            <Button variant="secondary" size="sm" onClick={() => cerrar(false)}>
               {opciones.cancelar ?? "Cancelar"}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            autoFocus
-            className={`btn btn-sm ${opciones.peligro ? "btn-danger" : "btn-primary"}`}
-            onClick={() => onCerrar(true)}
-          >
+          <Button variant={opciones.peligro ? "danger" : "primary"} size="sm" onClick={() => cerrar(true)}>
             {opciones.confirmar ?? "Confirmar"}
-          </button>
-        </div>
-      </div>
-    </dialog>
-  );
+          </Button>
+        </>
+      }
+    />
+  ) : null;
+  return [confirmar, dialogo];
 }

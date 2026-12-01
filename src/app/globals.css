@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* ============================================================
+   Sistema visual de Caradonti · guía en docs/sistema-ui.md
+   Orden: tokens → base → layout de la app → componentes
+   (@layer components) → controles nativos → clases de área
+   heredadas (marcadas @deprecated).
+   ============================================================ */
+
 :root {
   --background: #fafafd;
   --foreground: #292934;
@@ -8,11 +15,36 @@
   --surface-sidebar: #fafafd;
   --surface-active: #eeedf9;
   --border-subtle: #e8e8ef;
+  --border-strong: #d5d4e0;
+
+  /* Superficie única: toda tarjeta/panel usa estos tres valores. */
+  --surface-radius: 16px;
+  --surface-shadow: 0 1px 2px rgb(36 36 62 / 0.04);
+
+  /* Controles (inputs y botones comparten radio y alto). */
+  --radius-control: 12px;
+  --control-h: 44px;
+  --control-h-sm: 36px;
   --control-bg: #ffffff;
   --control-border: #e3e3eb;
   --control-border-hover: #c5c2dc;
   --control-border-focus: #625ce4;
   --control-placeholder: #93919f;
+
+  /* Foco: anillo sólido de 2px en el acento (5:1 sobre blanco). */
+  --focus-ring: #625ce4;
+
+  /* Layout de la app. */
+  --app-sidebar-w: 16rem;
+  /* Alto del header pegajoso. En mobile es la barra superior; en escritorio no hay barra (sidebar). */
+  --app-header-h: 3.5rem;
+  --app-max-w: 1440px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --app-header-h: 0px;
+  }
 }
 
 @theme inline {
@@ -23,23 +55,29 @@
   --color-surface-sidebar: var(--surface-sidebar);
   --color-surface-active: var(--surface-active);
   --color-border-subtle: var(--border-subtle);
+
+  /*
+   * Escala neutra. 400 en adelante cumple AA (≥ 4.5:1) sobre blanco y sobre el fondo:
+   * 400 = texto de ayuda / íconos, 500 = texto secundario, 600–700 = texto de cuerpo,
+   * 900–950 = títulos. 300 y menores son solo bordes y fondos, nunca texto.
+   */
   --color-neutral-50: #fafafd;
   --color-neutral-100: #f1f1f6;
   --color-neutral-200: #e7e7ef;
   --color-neutral-300: #d5d4e0;
-  --color-neutral-400: #93919f;
-  --color-neutral-500: #73717f;
-  --color-neutral-600: #5b5969;
+  --color-neutral-400: #6e6c79;
+  --color-neutral-500: #62606d;
+  --color-neutral-600: #535160;
   --color-neutral-700: #454451;
   --color-neutral-800: #343440;
   --color-neutral-900: #292934;
   --color-neutral-950: #20202a;
-  --shadow-sm: 0 2px 5px rgb(36 36 62 / 0.035), 0 0 0 1px rgb(36 36 62 / 0.015);
+  --shadow-sm: 0 1px 2px rgb(36 36 62 / 0.04);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   /*
-   * Acento global: violeta. Estados semánticos conservan verde, ámbar y rojo. Usá SIEMPRE `accent-*` en código
-   * nuevo (ej. text-accent-600, bg-accent-100).
+   * Acento global: violeta. Es el color de las acciones principales, la navegación activa y el foco.
+   * Estados semánticos: emerald (ok), amber (atención), rose (error/peligro). No usar color como decoración.
    */
   --color-accent-50: #f5f4ff;
   --color-accent-100: #eeecfd;
@@ -52,7 +90,6 @@
   --color-accent-800: #423da6;
   --color-accent-900: #373480;
   --color-accent-950: #24214e;
-
 }
 
 body {
@@ -61,154 +98,449 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
-/* Las acciones comparten forma y peso; los colores de estado siguen siendo semánticos. */
-.app-theme :is(button, a).bg-accent-600 {
-  border-radius: 999px;
-  font-weight: 500;
+.app-theme :where(h1, h2) {
+  text-wrap: balance;
+}
+
+/* ============================================================
+   Foco visible. Va fuera de layer a propósito: le gana a cualquier
+   `focus:outline-none` de las páginas, así ningún control queda sin foco.
+   Los campos de texto tienen su propio foco (borde + anillo) más abajo.
+   ============================================================ */
+:where(a[href], button, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], input[type="color"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+   Layout de la app.
+   Una sola regla de ancho para todas las páginas con navegación:
+   el contenido se centra en el espacio a la derecha del sidebar y
+   nunca pasa de --app-max-w. Vale para el <main> hermano del
+   <Navbar /> (páginas actuales) y para <AppShell> (código nuevo).
+   Fuera de layer para pisar los `mx-auto max-w-*` que todavía tienen las páginas.
+   ============================================================ */
+.app-sidebar ~ main,
+.app-main {
+  width: auto;
+  min-width: 0;
+  max-width: var(--app-max-w);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (min-width: 1024px) {
+  .app-sidebar ~ main,
+  .app-main {
+    margin-left: max(
+      var(--app-sidebar-w),
+      calc(var(--app-sidebar-w) + (100% - var(--app-sidebar-w) - var(--app-max-w)) / 2)
+    );
+    margin-right: auto;
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+}
+
+/* Barras pegajosas dentro de la página (pestañas de secciones, filtros): se pegan debajo del header. */
+.sticky-below-header {
+  position: sticky;
+  top: var(--app-header-h);
+  z-index: 30;
+}
+
+/* Puente hasta que SeccionesNav use `.sticky-below-header` (sesión de Detalle de evento). */
+nav[aria-label="Secciones del evento"] {
+  top: var(--app-header-h);
 }
 
 .app-theme .app-sidebar {
   background: var(--surface-sidebar);
 }
 
-.app-theme .app-sidebar a[aria-current="page"] {
-  color: var(--color-accent-700);
-  background: var(--surface-active);
-}
-
-.app-theme .app-sidebar ~ main {
-  min-width: 0;
-}
-
-.app-theme :where(h1, h2) {
-  text-wrap: balance;
-}
-
 /* ============================================================
-   Clases base del sistema. Codifican los patrones que ya venían
-   repitiéndose en las pantallas: superficies claras y controles suaves.
+   Componentes del sistema. Las clases nuevas están primero; las
+   viejas quedan como alias del mismo estilo y marcadas @deprecated.
    ============================================================ */
 @layer components {
-  /* --- Superficies --- */
-  .card {
-    @apply rounded-2xl border border-neutral-200 bg-white shadow-[0_5px_18px_rgba(36,35,32,0.035)];
-  }
-
-  /* Tarjeta que reacciona al hover (listados, accesos rápidos). */
-  .card-interactive {
-    @apply rounded-2xl border border-neutral-200 bg-white shadow-[0_5px_18px_rgba(36,35,32,0.035)] transition-all
-           hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md;
-  }
-
+  /* --- Superficie única --- */
+  .surface,
+  .card,
   .panel {
-    @apply rounded-2xl border border-border-subtle bg-surface shadow-[0_5px_18px_rgba(36,35,32,0.035)];
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--surface-radius);
+    background: var(--surface);
+    box-shadow: var(--surface-shadow);
+    min-width: 0;
+  }
+  /* .card  → @deprecated → usar .surface */
+  /* .panel → @deprecated → usar .surface */
+
+  /* Superficie clickeable (accesos, filas-tarjeta). Sin "levantar": solo cambia el borde. */
+  .surface-interactive,
+  .card-interactive {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--surface-radius);
+    background: var(--surface);
+    box-shadow: var(--surface-shadow);
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+  .surface-interactive:hover,
+  .card-interactive:hover {
+    border-color: var(--border-strong);
+    background: var(--color-neutral-50);
+  }
+  /* .card-interactive → @deprecated → usar .surface-interactive */
+
+  /* Divisores internos de una superficie (header / footer de una tabla, etc.). */
+  .surface-header {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-5 py-4;
+  }
+  .surface-footer {
+    @apply flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 px-5 py-3;
   }
 
+  /* Eyebrow sobre títulos de sección. Neutro: el color se reserva para estados. */
   .section-eyebrow {
-    @apply mb-1 text-xs font-semibold uppercase tracking-[0.16em] text-accent-600;
+    @apply mb-1 text-xs font-semibold uppercase tracking-[0.14em] text-neutral-500;
   }
 
-  /* --- Botones --- */
+  /* --- Botones (ver <Button> en components/ui/button.tsx) --- */
   .btn {
-    @apply inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium
-           transition focus:outline-none focus:ring-4
-           disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-sm;
+    @apply inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap px-4 text-sm font-medium
+           transition-colors disabled:pointer-events-none disabled:opacity-50
+           aria-disabled:pointer-events-none aria-disabled:opacity-50;
+    min-height: var(--control-h);
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
   }
-
-  .btn-primary {
-    @apply bg-accent-600 text-white shadow-sm ring-accent-600/15
-           hover:bg-accent-700;
-  }
-
-  .btn-secondary {
-    @apply border border-neutral-200 bg-white text-neutral-700 shadow-sm ring-accent-600/15
-           hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md;
-  }
-
-  .btn-danger {
-    @apply bg-rose-600 text-white shadow-sm ring-rose-600/15 hover:bg-rose-700;
-  }
-
-  .btn-ghost {
-    @apply bg-neutral-100 text-neutral-700 ring-accent-600/15 hover:bg-neutral-200;
-  }
-
   .btn-sm {
-    @apply h-9 rounded-full px-4 text-xs;
+    @apply px-3 text-[13px];
+    min-height: var(--control-h-sm);
+    border-radius: 10px;
+  }
+  .btn-primary {
+    @apply bg-accent-600 text-white hover:bg-accent-700;
+  }
+  .btn-secondary {
+    @apply border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400/60 hover:bg-neutral-50;
+  }
+  .btn-ghost {
+    @apply bg-transparent text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900;
+  }
+  .btn-danger {
+    @apply bg-rose-600 text-white hover:bg-rose-700;
   }
 
-  /* --- Formularios --- */
+  /* Botón de ícono: mínimo 36px (40px en .icon-btn-md). */
+  .icon-btn {
+    @apply inline-flex shrink-0 items-center justify-center rounded-[10px] text-neutral-500 transition-colors
+           hover:bg-neutral-100 hover:text-neutral-900 disabled:pointer-events-none disabled:opacity-50;
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+  }
+  .icon-btn-md {
+    width: var(--control-h);
+    height: var(--control-h);
+  }
+  .icon-btn-danger {
+    @apply hover:bg-rose-50 hover:text-rose-700;
+  }
+
+  /* --- Campos (ver <Field> en components/ui/field.tsx) --- */
+  .field-label,
+  .label,
+  .finance-label {
+    @apply text-[13px] font-medium text-neutral-600;
+  }
+  .field-label,
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-neutral-500;
+    @apply mb-1.5 block;
+  }
+  /* .label         → @deprecated → usar <Field> o .field-label */
+  /* .finance-label → @deprecated → usar .field-label (campos) o .kpi-label (métricas) */
+
+  .field-hint {
+    @apply mt-1.5 text-xs text-neutral-500 tabular-nums;
+  }
+  .field-hint.is-warning {
+    @apply text-amber-800;
+  }
+  .field-hint.is-danger,
+  .field-error {
+    @apply mt-1.5 text-xs font-medium text-rose-700;
   }
 
   .input {
-    @apply h-11 w-full rounded-xl border px-4 text-sm text-neutral-900 transition;
+    @apply w-full text-sm text-neutral-900;
   }
+  /* .input → @deprecated: los <input> ya tienen estilo global; no hace falta clase. */
 
   .form-error {
-    @apply rounded-2xl border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-600;
+    @apply rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800;
+  }
+  /* .form-error → @deprecated → usar <Alert tone="danger"> */
+
+  .form-section {
+    @apply mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500;
   }
 
   /* --- Tablas --- */
-  .table {
-    @apply w-full text-sm;
-  }
-
-  .table thead tr {
-    @apply border-b border-neutral-200 bg-neutral-50 text-left text-[11px] font-bold uppercase tracking-wider text-neutral-500;
-  }
-
-  .table th {
-    @apply px-4 py-3;
-  }
-
-  .table tbody tr {
-    @apply border-b border-neutral-100 transition-colors last:border-0 hover:bg-neutral-50/70;
-  }
-
-  .table td {
-    @apply px-4 py-3 align-middle text-neutral-600;
-  }
-
   .table-wrap {
-    @apply overflow-x-auto rounded-2xl border border-neutral-200;
+    @apply overflow-x-auto bg-white;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--surface-radius);
+  }
+  .table {
+    @apply w-full border-collapse text-sm;
+  }
+  .table thead tr {
+    @apply border-b border-neutral-200 bg-neutral-50 text-left;
+  }
+  .table th {
+    @apply px-4 py-3 text-xs font-medium whitespace-nowrap text-neutral-500;
+  }
+  .table tbody tr {
+    @apply border-b border-neutral-100 transition-colors last:border-0 hover:bg-neutral-50;
+  }
+  .table td {
+    @apply px-4 py-3 align-middle text-neutral-700;
+  }
+  .table .num {
+    @apply text-right tabular-nums;
   }
 
   /* --- Badges --- */
   .badge {
     @apply inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold;
   }
-
   .badge-neutral {
     @apply bg-neutral-100 text-neutral-700;
   }
-
   .badge-accent {
     @apply bg-accent-100 text-accent-800;
   }
-
   .badge-success {
     @apply bg-emerald-100 text-emerald-800;
   }
-
   .badge-warning {
     @apply bg-amber-100 text-amber-800;
   }
-
   .badge-danger {
-    @apply bg-rose-100 text-rose-700;
+    @apply bg-rose-100 text-rose-800;
   }
 
-  /* --- Estado vacío --- */
+  /* --- Estado vacío (ver <EmptyState>) --- */
+  .empty-state {
+    @apply flex flex-col items-center justify-center px-6 py-14 text-center;
+  }
+  .empty-state.is-compact {
+    @apply items-start px-4 py-6 text-left;
+  }
+  .empty-state-title {
+    @apply text-[15px] font-semibold text-neutral-900;
+  }
+  .empty-state-text {
+    @apply mt-1 max-w-md text-sm leading-relaxed text-neutral-500;
+  }
+  .empty-state-actions {
+    @apply mt-5 flex flex-wrap justify-center gap-2;
+  }
+  .empty-state.is-compact .empty-state-actions {
+    @apply mt-3 justify-start;
+  }
   .empty {
     @apply py-12 text-center text-sm text-neutral-500;
+  }
+  /* .empty → @deprecated → usar <EmptyState> */
+
+  /* --- Alertas (ver <Alert>) --- */
+  .alert {
+    @apply flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed;
+  }
+  .alert-info {
+    @apply border-accent-200 bg-accent-50 text-accent-950;
+  }
+  .alert-warning {
+    @apply border-amber-200 bg-amber-50 text-amber-950;
+  }
+  .alert-danger {
+    @apply border-rose-200 bg-rose-50 text-rose-900;
+  }
+  .alert-success {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-950;
+  }
+
+  /* --- Banda de métricas (ver <KpiBand>) ---
+     Una sola superficie, divisores de 1px entre celdas en cualquier cantidad de columnas:
+     cada celda dibuja su línea izquierda y superior; overflow:hidden recorta las del borde. */
+  .kpi-band {
+    @apply grid overflow-hidden bg-white;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--surface-radius);
+  }
+  /* Tablet: tantas columnas como entren (mín. 10rem); escritorio: las columnas pedidas. */
+  @media (min-width: 640px) {
+    .kpi-band {
+      grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    }
+  }
+  @media (min-width: 1024px) {
+    .kpi-band {
+      grid-template-columns: var(--kpi-template, repeat(var(--kpi-cols, 4), minmax(0, 1fr)));
+    }
+  }
+  .kpi {
+    @apply min-w-0 px-5 py-4;
+    box-shadow: -1px 0 0 0 var(--border-subtle), 0 -1px 0 0 var(--border-subtle);
+  }
+  @media (max-width: 639px) {
+    .kpi:last-child:nth-child(odd) {
+      grid-column: span 2;
+    }
+  }
+  .kpi-label {
+    @apply text-xs font-medium text-neutral-500;
+  }
+  .kpi-value {
+    @apply mt-1 text-xl font-semibold tracking-[-0.01em] text-neutral-950 tabular-nums xl:text-2xl;
+    overflow-wrap: break-word;
+  }
+  .kpi-hint {
+    @apply mt-0.5 text-xs text-neutral-500;
+  }
+
+  /* --- Menú de acciones (ver <ActionMenu>) --- */
+  .menu {
+    @apply min-w-48 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg;
+    z-index: 60;
+  }
+  .menu-item {
+    @apply flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm text-neutral-700
+           transition-colors hover:bg-neutral-100 hover:text-neutral-950 focus:bg-neutral-100 focus:outline-none;
+  }
+  .menu-item[aria-disabled="true"] {
+    @apply pointer-events-none opacity-50;
+  }
+  .menu-item.is-danger {
+    @apply text-rose-700 hover:bg-rose-50 focus:bg-rose-50;
+  }
+  .menu-item.is-active {
+    @apply bg-surface-active text-accent-700;
+  }
+  .menu-separator {
+    @apply my-1 h-px bg-neutral-100;
+  }
+
+  /* --- Diálogo (ver <Dialog>; useConfirm lo usa por debajo) --- */
+  .dialog,
+  .confirm-dialog {
+    width: min(var(--dialog-w, 480px), calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--surface-radius);
+    background: #fff;
+    color: var(--foreground);
+    box-shadow: 0 24px 60px rgb(32 31 46 / 0.22);
+  }
+  .confirm-dialog {
+    --dialog-w: 420px;
+  }
+  .dialog::backdrop,
+  .confirm-dialog::backdrop {
+    background: rgb(32 32 42 / 0.4);
+  }
+  .dialog-header {
+    @apply flex items-start justify-between gap-4 px-5 pt-5;
+  }
+  .dialog-title {
+    @apply text-base font-semibold tracking-[-0.01em] text-neutral-950;
+  }
+  .dialog-description {
+    @apply mt-1 text-sm leading-relaxed text-neutral-600;
+  }
+  .dialog-body {
+    @apply px-5 pt-4 pb-5 text-sm text-neutral-700;
+  }
+  .dialog-footer {
+    @apply flex flex-wrap justify-end gap-2 border-t border-neutral-100 px-5 py-3;
+  }
+  /* .confirm-dialog-* → @deprecated → usar <Dialog> o useConfirm() */
+  .confirm-dialog-box {
+    padding: 22px 22px 18px;
+  }
+  .confirm-dialog-box h2 {
+    @apply text-base font-semibold tracking-[-0.01em] text-neutral-950;
+  }
+  .confirm-dialog-box p {
+    @apply mt-2 text-sm leading-relaxed text-neutral-600;
+  }
+  .confirm-dialog-actions {
+    @apply mt-5 flex flex-wrap justify-end gap-2;
+  }
+}
+
+/* --- Tabla apilada: debajo de `sm` cada fila es un bloque y cada celda muestra su `data-label`. --- */
+@media (max-width: 639px) {
+  .table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .table-stack,
+  .table-stack tbody,
+  .table-stack tr,
+  .table-stack td {
+    display: block;
+    width: 100%;
+  }
+  .table-stack tbody tr {
+    padding: 12px 16px;
+  }
+  .table-stack td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    padding: 4px 0;
+    text-align: right;
+  }
+  .table-stack td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-neutral-500);
+    text-align: left;
+  }
+  .table-stack td:not([data-label])::before {
+    content: none;
+  }
+  /* Celda sin etiqueta (acciones): a la derecha. */
+  .table-stack td:not([data-label]):not([data-primary]) {
+    justify-content: flex-end;
+  }
+  /* Celda principal (nombre, título): ocupa el ancho y va sin etiqueta. */
+  .table-stack td[data-primary] {
+    display: block;
+    text-align: left;
+    font-weight: 600;
+    color: var(--color-neutral-900);
+  }
+  .table-stack td[data-primary]::before {
+    content: none;
   }
 }
 
 /* ============================================================
-   Controles de formulario propios de Caradonti.
-   Son reglas globales deliberadas: eliminan la apariencia nativa
+   Controles de formulario nativos.
+   Reglas globales deliberadas: eliminan la apariencia nativa
    inconsistente sin obligar a repetir veinte utilidades por campo.
    ============================================================ */
 :where(
@@ -217,15 +549,15 @@ body {
   textarea
 ) {
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-h);
   border: 1px solid var(--control-border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background-color: var(--control-bg);
   color: var(--foreground);
   font: inherit;
   font-size: 0.875rem;
   line-height: 1.25rem;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8), 0 1px 2px rgb(32 31 29 / 0.025);
+  box-shadow: 0 1px 2px rgb(32 31 29 / 0.025);
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
@@ -259,6 +591,7 @@ body {
   border-color: var(--control-border-hover);
 }
 
+/* Foco de campos: borde de 2px en el acento + halo suave. Visible sin depender del halo. */
 :where(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
   select,
@@ -271,7 +604,7 @@ body {
 ):focus-visible {
   border-color: var(--control-border-focus);
   background-color: #ffffff;
-  box-shadow: 0 0 0 3px rgb(98 92 228 / 0.12), 0 1px 2px rgb(32 31 29 / 0.04);
+  box-shadow: 0 0 0 1px var(--control-border-focus), 0 0 0 4px rgb(98 92 228 / 0.16);
   outline: none;
 }
 
@@ -281,9 +614,9 @@ body {
   textarea
 ):disabled {
   cursor: not-allowed;
-  border-color: #e7e7ef;
-  background: #f4f4f8;
-  color: #93919f;
+  border-color: var(--color-neutral-200);
+  background: var(--surface-muted);
+  color: var(--color-neutral-500);
   box-shadow: none;
 }
 
@@ -347,11 +680,6 @@ input[type="datetime-local"]:hover::-webkit-calendar-picker-indicator {
   accent-color: var(--foreground);
 }
 
-:where(input[type="checkbox"], input[type="radio"]):focus-visible {
-  outline: 2px solid rgb(98 92 228 / 0.5);
-  outline-offset: 2px;
-}
-
 /* Edición inline: mantiene densidad sin volver al aspecto nativo. */
 :where(td, [data-control-density="compact"]) :where(
   input:not([type="checkbox"]):not([type="radio"]),
@@ -364,155 +692,6 @@ input[type="datetime-local"]:hover::-webkit-calendar-picker-indicator {
   font-size: 0.8125rem;
 }
 
-/* Foco visible consistente para navegación por teclado. */
-@layer base {
-  :focus-visible {
-    outline: 2px solid var(--color-accent-600);
-    outline-offset: 2px;
-  }
-}
-
-@keyframes skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-@keyframes skeleton-reveal {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes page-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.skeleton-bone {
-  background-image: linear-gradient(
-    100deg,
-    rgb(226 232 240 / 0.78) 20%,
-    rgb(248 250 252 / 0.98) 38%,
-    rgb(226 232 240 / 0.78) 56%
-  );
-  background-size: 220% 100%;
-  animation: skeleton-shimmer 1.65s ease-in-out infinite;
-}
-
-/* El retraso evita que una navegación rápida produzca un destello de skeleton. */
-.route-skeleton {
-  animation: skeleton-reveal 240ms cubic-bezier(0.22, 1, 0.36, 1) 110ms both;
-}
-
-main:not(.route-skeleton) {
-  animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-bone,
-  .route-skeleton,
-  main:not(.route-skeleton) {
-    animation: none;
-  }
-}
-
-@media (min-width: 1024px) {
-  .app-sidebar ~ main {
-    width: calc(100% - 16rem) !important;
-    max-width: none !important;
-    margin-left: 16rem !important;
-    margin-right: 0 !important;
-    padding-left: 2rem !important;
-    padding-right: 2rem !important;
-  }
-
-  .app-sidebar ~ main > [class*="max-w-"] {
-    max-width: none !important;
-  }
-}
-/* Lenguaje visual compartido por toda la aplicación. */
-.app-theme .finance-main { padding-bottom: 3rem; }
-.finance-card { border: 1px solid #e7e7ef; border-radius: 18px; background: #fff; box-shadow: 0 2px 5px #24243e06, 0 0 0 1px #24243e02; min-width: 0; }
-.finance-section-title { font-size: 16px; font-weight: 550; letter-spacing: -.02em; color: #343440; }
-.finance-label { color: #797986; font-size: 12px; font-weight: 500; }
-.finance-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: #f3f2f9; color: #777384; flex-shrink: 0; }
-.finance-action { display: inline-flex; align-items: center; gap: 9px; min-height: 42px; padding: 10px 18px; border-radius: 999px; background: #efeff4; color: #454451; font-size: 13px; font-weight: 500; transition: background 150ms; }
-.finance-action:hover { background: #e5e4ee; }
-.finance-action-primary { background: #625ce4; color: white; }
-.finance-action-primary:hover { background: #514bcb; }
-.finance-action:disabled { opacity: .45; cursor: not-allowed; }
-.finance-text-link { color: #625ce4; font-size: 13px; font-weight: 500; gap: 8px; }
-.finance-text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
-.cash-overview { margin-bottom: 24px; overflow: hidden; }
-.cash-selector { display: flex; align-items: center; gap: 16px; padding: 24px; border-bottom: 1px solid #f0f0f5; }
-.cash-selector select { max-width: 760px; }
-.cash-balances { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 28px 24px; }
-.finance-balance { margin-top: 10px; font-size: clamp(21px, 2.5vw, 34px); font-weight: 500; letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.cash-balances > div + div { border-left: 1px solid #ededf3; padding-left: 28px; }
-.cash-overview-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; background: #fdfdff; border-top: 1px solid #f0f0f5; padding: 14px 24px; color: #878591; font-size: 12px; }
-.cash-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-.cash-form { padding: 24px; }
-.cash-segment { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: #f3f3f8; gap: 4px; }
-.cash-segment button { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 10px; border-radius: 9px; font-size: 13px; font-weight: 500; color: #7b7887; }
-.cash-segment button.is-selected { background: white; color: #625ce4; box-shadow: 0 1px 4px #24243e12; }
-.app-theme .cash-amount { margin-top: 10px; height: 76px; font-size: 32px; letter-spacing: -.03em; font-weight: 500; padding: 16px; }
-.cash-quick { border-radius: 8px; padding: 7px 11px; background: #f5f5f9; color: #6b687a; font-size: 12px; }
-.cash-quick:hover { background: #eeecfd; color: #625ce4; }
-.cash-submit { margin-top: 26px; padding-top: 22px; border-top: 1px solid #f0f0f5; }
-.cash-submit .finance-action { min-height: 46px; border-radius: 12px; }
-.cash-history { overflow: hidden; }
-.cash-empty { display: flex; min-height: 310px; padding: 36px; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid #f5f5f8; }
-.cash-empty > .finance-icon { width: 52px; height: 52px; color: #8a83d9; background: #f1effc; }
-.cash-movement { display: flex; align-items: center; gap: 12px; padding: 18px 24px; }
-.movement-icon { display: flex; justify-content: center; align-items: center; border-radius: 50%; width: 34px; height: 34px; background: #f4f3f8; color: #85808e; flex-shrink: 0; }
-.movement-income { background: #eef8f2; color: #4e8a65; }
-.movement-amount { font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; max-width: 45%; }
-.finance-summary-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
-.finance-result { padding: 28px; background: linear-gradient(160deg, #fff 45%, #f6f5ff); }
-.finance-result-value { margin-top: 20px; font-size: clamp(28px, 3.3vw, 46px); font-weight: 500; letter-spacing: -.05em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.finance-result-value > span { font-size: 13px; color: #9995ae; letter-spacing: 0; }
-.finance-result-details { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 30px; }
-.finance-result-details dt { font-size: 12px; color: #797586; }
-.finance-result-details dd { margin-top: 7px; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.finance-result-footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid #eae8f6; margin-top: 26px; padding-top: 16px; color: #9691a7; font-size: 11px; }
-.finance-progress { height: 7px; border-radius: 99px; overflow: hidden; background: #efedf7; }
-.finance-progress > div { height: 100%; border-radius: 99px; background: #625ce4; }
-.finance-costs > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; }
-.finance-costs dt { display: flex; align-items: center; gap: 12px; font-size: 14px; color: #625e6e; }
-.finance-costs dd { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
-@media (min-width: 1600px) { .app-theme .finance-main { padding-left: 4rem !important; padding-right: 4rem !important; } }
-@media (max-width: 1199px) { .cash-columns, .finance-summary-grid { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 639px) {
-  .cash-selector, .cash-form, .finance-result { padding: 20px; }
-  .cash-selector > .finance-icon { display: none; }
-  .cash-balances { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
-  .cash-balances > div + div { border-left: 0; border-top: 1px solid #ededf3; padding: 20px 0 0; }
-  .cash-movement { padding: 16px; }
-  .finance-result-details { grid-template-columns: 1fr; }
-  .app-theme .cash-amount { font-size: 28px; }
-}
-
-/* ============================================================
-   Controles sin efectos nativos.
-   Los spinners de <input type=number>, el fondo amarillo del
-   autocompletado y la "x" de los campos de búsqueda no responden
-   al sistema visual: se apagan en toda la app.
-   ============================================================ */
 input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -527,7 +706,7 @@ input:-webkit-autofill:focus {
 }
 :where(input, select, textarea)[aria-invalid="true"] {
   border-color: #e11d48;
-  box-shadow: 0 0 0 3px rgb(225 29 72 / 0.1);
+  box-shadow: 0 0 0 1px #e11d48;
 }
 ::selection { background: var(--color-accent-200); color: var(--color-accent-950); }
 kbd {
@@ -537,7 +716,58 @@ kbd {
   justify-content: center;
 }
 
-/* --- Control segmentado (radiogroup) --- */
+/* ============================================================
+   Skeletons y transiciones de ruta.
+   Planos y neutros: mismo gris que los fondos, sin color.
+   ============================================================ */
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes skeleton-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.skeleton-bone {
+  border-radius: 8px;
+  background-color: var(--color-neutral-200);
+  background-image: linear-gradient(
+    100deg,
+    var(--color-neutral-200) 20%,
+    var(--color-neutral-100) 38%,
+    var(--color-neutral-200) 56%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.65s ease-in-out infinite;
+}
+
+/* El retraso evita que una navegación rápida produzca un destello de skeleton. */
+.route-skeleton {
+  animation: skeleton-reveal 200ms ease-out 110ms both;
+}
+
+main:not(.route-skeleton) {
+  animation: page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bone,
+  .route-skeleton,
+  main:not(.route-skeleton) {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   Controles compartidos fuera de layer (segmentado, chips, montos).
+   ============================================================ */
 .segmented {
   display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px;
   background: var(--color-neutral-100); border: 1px solid var(--color-neutral-200);
@@ -552,37 +782,119 @@ kbd {
   background: #fff; color: var(--color-accent-700);
   box-shadow: 0 1px 3px rgb(36 36 62 / 0.1), 0 0 0 1px rgb(36 36 62 / 0.04);
 }
-.segmented button:focus-visible { outline: 2px solid var(--color-accent-600); outline-offset: 1px; }
 .segmented-sm button { height: 30px; padding: 0 11px; font-size: 12px; }
 
-/* --- Chips seleccionables --- */
 .chip {
   display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px;
   border: 1px solid var(--color-neutral-200); background: #fff;
-  font-size: 12px; font-weight: 500; color: var(--color-neutral-600); transition: all 140ms ease;
+  font-size: 12px; font-weight: 500; color: var(--color-neutral-600);
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .chip:hover { border-color: var(--color-neutral-300); color: var(--color-neutral-900); }
 .chip.is-active { border-color: var(--color-accent-300); background: var(--color-accent-50); color: var(--color-accent-800); }
 
-/* --- Monto con prefijo de moneda --- */
 .money-input { position: relative; }
 .money-input > span {
   position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-  font-size: 13px; font-weight: 500; color: var(--color-neutral-400); pointer-events: none;
+  font-size: 13px; font-weight: 500; color: var(--color-neutral-500); pointer-events: none;
 }
 .money-input input {
   padding-left: 2.6rem; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums;
   font-size: 15px; letter-spacing: -0.01em;
 }
 
+/* Navegación horizontal: se desliza con el dedo o la rueda, sin la barra gris nativa. */
+.scroll-x-limpio { scrollbar-width: none; -ms-overflow-style: none; }
+.scroll-x-limpio::-webkit-scrollbar { display: none; }
+
+/* ============================================================
+   Clases de área heredadas. Siguen funcionando y usan los mismos
+   tokens que el sistema; las sesiones de cada área las reemplazan.
+   ============================================================ */
+
+/* --- Finanzas / Caja chica --- */
+/* @deprecated → usar .surface */
+.finance-card {
+  border: 1px solid var(--border-subtle); border-radius: var(--surface-radius); background: var(--surface);
+  box-shadow: var(--surface-shadow); min-width: 0;
+}
+/* @deprecated → usar <SectionHeading> */
+.finance-section-title { font-size: 16px; font-weight: 600; letter-spacing: -.015em; color: var(--color-neutral-900); }
+.finance-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--color-neutral-100); color: var(--color-neutral-500); flex-shrink: 0; }
+/* @deprecated → usar <Button> / .btn .btn-secondary (y .btn-primary para .finance-action-primary) */
+.finance-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--control-h); padding: 0 16px; border-radius: var(--radius-control);
+  border: 1px solid var(--color-neutral-300); background: #fff; color: var(--color-neutral-800);
+  font-size: 14px; font-weight: 500; transition: background-color 150ms, border-color 150ms;
+}
+.finance-action:hover { background: var(--color-neutral-50); }
+.finance-action-primary { border-color: transparent; background: var(--color-accent-600); color: #fff; }
+.finance-action-primary:hover { background: var(--color-accent-700); }
+.finance-action:disabled { opacity: .5; cursor: not-allowed; }
+/* @deprecated → usar <Button variant="ghost"> o un <Link> con text-accent-700 */
+.finance-text-link { color: var(--color-accent-700); font-size: 13px; font-weight: 500; gap: 8px; }
+.finance-text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* @deprecated → el ancho y el padding ya los da la regla de layout de la app */
+.app-theme .finance-main { padding-bottom: 3rem; }
+/* @deprecated (cash-*) → usar .surface + <KpiBand> + <Field>; los reemplaza la sesión de Caja */
+.cash-overview { margin-bottom: 24px; overflow: hidden; }
+.cash-selector { display: flex; align-items: center; gap: 16px; padding: 24px; border-bottom: 1px solid var(--color-neutral-100); }
+.cash-selector select { max-width: 760px; }
+.cash-balances { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 28px 24px; }
+.finance-balance { margin-top: 10px; font-size: clamp(21px, 2.5vw, 34px); font-weight: 500; letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cash-balances > div + div { border-left: 1px solid var(--border-subtle); padding-left: 28px; }
+.cash-overview-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; background: var(--color-neutral-50); border-top: 1px solid var(--color-neutral-100); padding: 14px 24px; color: var(--color-neutral-500); font-size: 12px; }
+.cash-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.cash-form { padding: 24px; }
+.cash-segment { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 12px; background: var(--color-neutral-100); gap: 4px; }
+.cash-segment button { display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 40px; padding: 8px 10px; border-radius: 9px; font-size: 13px; font-weight: 500; color: var(--color-neutral-600); }
+.cash-segment button.is-selected { background: white; color: var(--color-accent-700); box-shadow: 0 1px 3px rgb(36 36 62 / 0.1); }
+.app-theme .cash-amount { margin-top: 10px; height: 76px; font-size: 32px; letter-spacing: -.03em; font-weight: 500; padding: 16px; }
+.cash-quick { min-height: 36px; border-radius: 8px; padding: 7px 11px; background: var(--color-neutral-100); color: var(--color-neutral-600); font-size: 12px; }
+.cash-quick:hover { background: var(--color-accent-100); color: var(--color-accent-700); }
+.cash-submit { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--color-neutral-100); }
+.cash-submit .finance-action { min-height: 46px; }
+.cash-history { overflow: hidden; }
+.cash-empty { display: flex; min-height: 310px; padding: 36px; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-top: 1px solid var(--color-neutral-100); }
+.cash-empty > .finance-icon { width: 52px; height: 52px; }
+.cash-movement { display: flex; align-items: center; gap: 12px; padding: 18px 24px; }
+.movement-icon { display: flex; justify-content: center; align-items: center; border-radius: 50%; width: 34px; height: 34px; background: var(--color-neutral-100); color: var(--color-neutral-500); flex-shrink: 0; }
+.movement-income { background: #ecfdf5; color: #047857; }
+.movement-amount { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; max-width: 45%; }
+.finance-summary-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; }
+.finance-result { padding: 28px; }
+.finance-result-value { margin-top: 20px; font-size: clamp(28px, 3.3vw, 46px); font-weight: 500; letter-spacing: -.05em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finance-result-value > span { font-size: 13px; color: var(--color-neutral-500); letter-spacing: 0; }
+.finance-result-details { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 30px; }
+.finance-result-details dt { font-size: 12px; color: var(--color-neutral-500); }
+.finance-result-details dd { margin-top: 7px; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finance-result-footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--color-neutral-100); margin-top: 26px; padding-top: 16px; color: var(--color-neutral-500); font-size: 12px; }
+.finance-progress { height: 7px; border-radius: 99px; overflow: hidden; background: var(--color-neutral-100); }
+.finance-progress > div { height: 100%; border-radius: 99px; background: var(--color-accent-600); }
+.finance-costs > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; }
+.finance-costs dt { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--color-neutral-600); }
+.finance-costs dd { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (max-width: 1199px) { .cash-columns, .finance-summary-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 639px) {
+  .cash-selector, .cash-form, .finance-result { padding: 20px; }
+  .cash-selector > .finance-icon { display: none; }
+  .cash-balances { grid-template-columns: 1fr; padding: 20px; gap: 20px; }
+  .cash-balances > div + div { border-left: 0; border-top: 1px solid var(--border-subtle); padding: 20px 0 0; }
+  .cash-movement { padding: 16px; }
+  .finance-result-details { grid-template-columns: 1fr; }
+  .app-theme .cash-amount { font-size: 28px; }
+}
+
 /* --- Formulario de registro de movimientos --- */
+/* @deprecated (.registro) → usar .surface con .surface-header / .surface-footer y <Field> */
 .registro {
-  margin-bottom: 24px; border: 1px solid var(--color-neutral-200); border-radius: 16px; background: #fff;
-  box-shadow: 0 2px 5px rgb(36 36 62 / 0.035), 0 0 0 1px rgb(36 36 62 / 0.015);
+  margin-bottom: 24px; border: 1px solid var(--border-subtle); border-radius: var(--surface-radius); background: var(--surface);
+  box-shadow: var(--surface-shadow);
 }
 .registro-header {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 20px; border-bottom: 1px solid #f0f0f5;
+  padding: 14px 20px; border-bottom: 1px solid var(--color-neutral-100);
 }
 .registro-header h2 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--color-neutral-900); }
 .registro-body { display: grid; gap: 14px; padding: 18px 20px; }
@@ -590,16 +902,14 @@ kbd {
 .registro-imputacion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 2px; }
 .registro-footer {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 20px; border-top: 1px solid #f0f0f5; background: #fcfcfe; border-radius: 0 0 16px 16px;
+  padding: 12px 20px; border-top: 1px solid var(--color-neutral-100); background: var(--color-neutral-50);
+  border-radius: 0 0 var(--surface-radius) var(--surface-radius);
 }
+/* Contenedores de campo en filas flexibles (los usa <Field> vía className). */
 .field { display: flex; flex-direction: column; min-width: 0; flex: 0 1 220px; }
 .field-grow { flex: 1 1 280px; }
 .field-narrow { flex: 0 1 160px; }
 .field-auto { flex: 0 0 auto; }
-.field-label { margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--color-neutral-500); }
-.field-hint { margin-top: 5px; font-size: 11.5px; color: var(--color-neutral-400); font-variant-numeric: tabular-nums; }
-.field-hint.is-warning { color: #b45309; }
-.field-hint.is-danger { color: #e11d48; }
 .registro :where(input, select) { min-height: 42px; }
 @media (max-width: 639px) {
   .registro-header, .registro-body, .registro-footer { padding-left: 16px; padding-right: 16px; }
@@ -609,8 +919,8 @@ kbd {
 
 /* --- Rendición: matriz rubros × eventos --- */
 .rendicion-wrap {
-  overflow: auto; max-height: calc(100vh - 220px); border: 1px solid var(--color-neutral-200);
-  border-radius: 16px; background: #fff;
+  overflow: auto; max-height: calc(100vh - 220px); border: 1px solid var(--border-subtle);
+  border-radius: var(--surface-radius); background: #fff;
 }
 .rendicion { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 100%; }
 .rendicion th, .rendicion td { padding: 9px 14px; border-bottom: 1px solid #f1f1f6; white-space: nowrap; }
@@ -642,7 +952,7 @@ kbd {
 
 .rendicion-seccion th {
   position: sticky; left: 0; padding-top: 16px; text-align: left; background: #fff;
-  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-accent-700);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-neutral-500);
 }
 .rendicion-seccion th > span { position: sticky; left: 14px; }
 .rendicion tbody tr:not(.rendicion-seccion):hover td,
@@ -650,25 +960,6 @@ kbd {
 .rendicion tr.is-total td, .rendicion tr.is-total th { font-weight: 600; color: var(--color-neutral-950); border-top: 1px solid var(--color-neutral-300); }
 .rendicion tr.is-resultado td, .rendicion tr.is-resultado th { font-weight: 600; }
 .rendicion td.is-excluido { color: var(--color-neutral-400); }
-
-/* Navegación horizontal: se desliza con el dedo o la rueda, sin la barra gris nativa. */
-.scroll-x-limpio { scrollbar-width: none; -ms-overflow-style: none; }
-.scroll-x-limpio::-webkit-scrollbar { display: none; }
-
-/* --- Diálogo de confirmación (reemplaza confirm/alert nativos) --- */
-.confirm-dialog {
-  width: min(420px, calc(100vw - 32px)); margin: auto; padding: 0; border: 0; border-radius: 16px;
-  background: #fff; box-shadow: 0 24px 60px rgb(32 31 46 / 0.22);
-}
-.confirm-dialog::backdrop { background: rgb(32 32 42 / 0.38); backdrop-filter: blur(2px); }
-.confirm-dialog-box { padding: 22px 22px 18px; }
-.confirm-dialog-box h2 { font-size: 15px; font-weight: 600; color: var(--color-neutral-950); letter-spacing: -0.01em; }
-.confirm-dialog-box p { margin-top: 8px; font-size: 13.5px; line-height: 1.5; color: var(--color-neutral-600); }
-.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.form-section {
-  margin-top: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--color-accent-700);
-}
 
 /* --- Planilla de utileros --- */
 .table.planilla { min-width: 900px; font-variant-numeric: tabular-nums; }
