@@ -121,9 +121,10 @@ export default async function EventoPage({ params, searchParams }: {
         tipoCambio: c.tipoCambio, sentido: "egreso", detalle: c.concepto || "Gasto de caja chica",
       })));
     }
-    // Jornales de utileros: costo del evento en ARS (un egreso por utilero, a la
-    // fecha del evento). Solo para quien puede ver los montos de utileros.
-    if (verMontosUtileros) {
+    // Jornales de utileros: costo devengado del evento en ARS (un egreso por
+    // utilero, a la fecha del evento). Con solo totales entra igual que las demás
+    // fuentes; en el detalle, solo para quien puede ver montos de utileros.
+    if (soloTotales || verMontosUtileros) {
       const porUtilero = new Map<string, { nombre: string; total: Prisma.Decimal; tareas: number }>();
       for (const t of evento.diasUtileros) {
         const g = porUtilero.get(t.utileroId) ?? { nombre: t.utilero.nombre, total: new Prisma.Decimal(0), tareas: 0 };
@@ -133,7 +134,7 @@ export default async function EventoPage({ params, searchParams }: {
       }
       movimientos.push(...[...porUtilero.entries()].map(([utileroId, g]): MovimientoEvento => ({
         id: `utilero-${utileroId}`, fuente: "Utileros", fecha: evento.fecha, monto: g.total.toNumber(),
-        metodo: "TRANSF_ARS", metodoLabel: "Jornales", sentido: "egreso",
+        metodo: "TRANSF_ARS", metodoLabel: "Costo de jornales", sentido: "egreso",
         detalle: `${g.tareas} ${g.tareas === 1 ? "tarea" : "tareas"}`, tercero: g.nombre, rubro: "Utileros",
       })));
     }
@@ -220,7 +221,7 @@ export default async function EventoPage({ params, searchParams }: {
             </div>
             {(verMovimientos || permisos.eventoVerResumenTarjetas) && (
               <ResumenMovimientosEvento movimientos={movimientos} soloTotales={!verMovimientos} tcEvento={evento.tipoCambioUsd}
-                fuentesParciales={verMovimientos && !((verCobros || verEstadoCobros) && verPagosRealizados && verCaja)} />
+                fuentesParciales={verMovimientos && !((verCobros || verEstadoCobros) && verPagosRealizados && verCaja && verMontosUtileros)} />
             )}
             {agenda && <EstadoProveedoresEvento agenda={agenda} />}
             <div className={`grid items-start gap-5 ${verPresupuestos || verUtileros ? "xl:grid-cols-2" : ""}`}>

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { bloquearFila } from "@/lib/bloqueos";
 import { ErrorNegocio, leerBodyObjeto, respuestaError, soloCampos } from "@/lib/errores-api";
 import { parseDias, parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 import { actualizarTareaUtilero, bloquearEventoParaTareas, respuestaTarea } from "@/lib/tareas-utileros";
@@ -75,10 +74,20 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     const s = await sesionApi();
     exigirPermiso(s.isAdmin || s.permisos.planillaUtilerosEliminar, "No tenés permiso para eliminar tareas de utileros");
     const { id } = await params;
+    const referencia = await prisma.diaUtilero.findUnique({ where: { id }, select: { eventoId: true } });
+    if (!referencia) throw new ErrorNegocio(404, "Tarea no encontrada");
     await prisma.$transaction(async (tx) => {
-      await bloquearFila(tx, "DiaUtilero", id);
+      // Mismo bloqueo (fila del Evento) que el alta y la edición de tareas.
+      await bloquearEventoParaTareas(tx, referencia.eventoId);
       const actual = await tx.diaUtilero.findUnique({ where: { id } });
       if (!actual) throw new ErrorNegocio(404, "Tarea no encontrada");
+      // Borrar la tarea borra sus pagos legacy: hace falta el permiso de cargarlos.
+      if ((actual.montoTransferencia ?? 0) > 0) {
+        exigirPermiso(s.isAdmin || s.permisos.planillaUtilerosRegistrarPagos, "La tarea tiene una transferencia cargada: no tenés permiso para borrarla");
+      }
+      if ((actual.montoEfectivo ?? 0) > 0) {
+        exigirPermiso(s.isAdmin, "La tarea tiene efectivo entregado: solo un administrador puede borrarla");
+      }
       await registrarAuditoria(tx, {
         entidad: "DIA_UTILERO",
         entidadId: id,
