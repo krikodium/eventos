@@ -50,7 +50,7 @@ export default async function EventoPage({ params, searchParams }: {
   if (!evento) notFound();
 
   const verCobros = permisos.eventoVerTabIngresos;
-  const verEstadoCobros = permisos.eventoVerDetallePresupuestoCobros;
+  const verEstadoCobros = permisos.eventoVerDetallePresupuestoCobros && permisos.verMontosPresupuesto;
   const verPagosRealizados = permisos.verMovimientosProveedorDetalle || permisos.registrarPagosProveedorMovimiento;
   const verPagos = permisos.cargaCompromisosProveedor || verPagosRealizados;
   const verUtileros = permisos.planillaUtilerosAgregar || permisos.planillaUtilerosEditarTareas ||

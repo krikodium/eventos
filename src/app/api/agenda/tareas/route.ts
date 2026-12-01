@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user?.id || !session.user.permisos) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
+  if (session.user.sinVerificar) return NextResponse.json({ error: "No se pudo verificar la sesión" }, { status: 503 });
   const usuario = session.user;
   const validacion = validarTareaAgenda(await req.json().catch(() => null));
   if (!validacion.ok) return NextResponse.json({ error: validacion.error }, { status: 400 });

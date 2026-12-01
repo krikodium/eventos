@@ -258,6 +258,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (!session?.user?.id || !session.user.permisos) redirect("/login");
 
   const isAdmin = session.user.role === "ADMIN";
+  const puedeUsarAgenda = !session.user.sinVerificar;
   const permisos = session.user.permisos;
   const verPagos = Boolean(permisos?.verMovimientosProveedorDetalle || permisos?.registrarPagosProveedorMovimiento);
   const verTareas = Boolean(permisos?.planillaUtilerosAgregar || permisos?.planillaUtilerosEditarTareas ||
@@ -265,7 +266,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const [resumen, calendario, programadas, agendaResult] = await Promise.allSettled([
     leerResumen(hoy),
     leerCalendario(mes, verTareas),
-    leerTareasProgramadas(mes, session.user, verPagos),
+    puedeUsarAgenda ? leerTareasProgramadas(mes, session.user, verPagos) : [],
     verPagos ? leerAgendaProveedores(ahora) : [],
   ]);
 
@@ -304,8 +305,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
           {calendario.status === "fulfilled" ? (
             <CalendarioEventos mes={mes} hoy={hoy} puedeVerTareas={verTareas} {...calendario.value}
-              tareasProgramadas={tareasProgramadas} puedeCrearTarea={programadas.status === "fulfilled"}
-              puedeProgramarPago={programadas.status === "fulfilled" && puedeProgramarPago(session.user)}
+              tareasProgramadas={tareasProgramadas} puedeCrearTarea={puedeUsarAgenda && programadas.status === "fulfilled"}
+              puedeProgramarPago={puedeUsarAgenda && programadas.status === "fulfilled" && puedeProgramarPago(session.user)}
               errorTareasProgramadas={programadas.status === "rejected"} />
           ) : (
             <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">No se pudo cargar el calendario. Probá de nuevo en unos minutos.</p>

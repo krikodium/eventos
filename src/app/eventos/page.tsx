@@ -20,6 +20,7 @@ export default async function EventosPage({ searchParams }: EventosPageProps) {
   if (!session?.user) redirect("/login");
 
   const isAdmin = session.user.role === "ADMIN";
+  const verMontosPresupuesto = session.user.permisos?.verMontosPresupuesto === true;
   const params = await searchParams;
   const inicial = {
     q: params?.q?.trim() ?? "",
@@ -37,7 +38,7 @@ export default async function EventosPage({ searchParams }: EventosPageProps) {
       provincia: true,
       localidad: true,
       presupuestoNro: true,
-      presupuestoTotal: true,
+      presupuestoTotal: verMontosPresupuesto,
       estado: true,
       tipo: true,
       fecha: true,
@@ -53,7 +54,7 @@ export default async function EventosPage({ searchParams }: EventosPageProps) {
     provincia: e.provincia,
     localidad: e.localidad,
     presupuestoNro: e.presupuestoNro,
-    presupuestoTotal: e.presupuestoTotal,
+    presupuestoTotal: verMontosPresupuesto ? e.presupuestoTotal : null,
     estado: e.estado,
     tipo: e.tipo,
     fecha: e.fecha.toISOString(),
