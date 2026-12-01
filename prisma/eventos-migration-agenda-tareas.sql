@@ -16,3 +16,4 @@ CREATE TABLE IF NOT EXISTS "AgendaTarea" (
 CREATE UNIQUE INDEX IF NOT EXISTS "AgendaTarea_claveCreacion_key" ON "AgendaTarea"("claveCreacion");
 CREATE INDEX IF NOT EXISTS "AgendaTarea_fecha_idx" ON "AgendaTarea"("fecha");
 CREATE INDEX IF NOT EXISTS "AgendaTarea_creadoPorId_fecha_idx" ON "AgendaTarea"("creadoPorId", "fecha");
+CREATE INDEX IF NOT EXISTS "AgendaTarea_eventoId_idx" ON "AgendaTarea"("eventoId");

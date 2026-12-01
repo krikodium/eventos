@@ -15,7 +15,7 @@ que los necesita.
 
 Todos son idempotentes **salvo el paso 2**, que es destructivo (ver abajo).
 
-> **Producción (base existente): correr solo los pasos pendientes, hoy 8 → 14.**
+> **Producción (base existente): correr solo los pasos pendientes, hoy 8 → 15.**
 > Nunca volver a correr el paso 2.
 
 ### Lista completa, en orden
@@ -32,13 +32,14 @@ Todos son idempotentes **salvo el paso 2**, que es destructivo (ver abajo).
 | 8 | `prisma/eventos-migration-tipos-ingreso.sql` | Tipos de cobro SENA/ANTICIPO/PAGO (actualiza datos viejos). |
 | 9 | `prisma/eventos-migration-presupuestos-evento.sql` | `Presupuesto.eventoId`. |
 | 10 | `prisma/eventos-migration-presupuesto-lineas.sql` | Sectores y líneas de presupuesto. |
-| 11 | `prisma/eventos-migration-backend-permisos.sql` | `EventosUsuario.activo`, tabla `RegistroAuditoria`, permisos administrables (Finanzas, presupuestos), moneda ARS explícita en pagos a utileros. **Obligatorio antes del deploy de esta versión: sin la columna `activo` nadie puede iniciar sesión.** |
-| 12 | `prisma/eventos-migration-lugar-seguro.sql` | Lugar, dirección y datos del seguro del evento. **Obligatorio: sin estas columnas se cae el detalle del evento.** |
-| 13 | `prisma/eventos-migration-auditoria-utileros.sql` | Misma tabla `RegistroAuditoria` que el paso 11 (idempotente; no hace nada si el 11 ya corrió). |
-| 14 | `prisma/eventos-migration-agenda-tareas.sql` | Tabla `AgendaTarea` (agenda del inicio). **Obligatorio: sin ella se cae el calendario.** |
+| 11 | `prisma/eventos-migration-presupuestos-totales.sql` | `Presupuesto.totalArs/totalUsd`, `itemsConvertidosAt` y `PresupuestoAuditoria`. Recalcula los totales desde las líneas y **reescribe `Presupuesto.total`** con el total ARS; antes guarda una copia en `_bk_presupuesto_total`. **Obligatorio: sin estas columnas se caen Presupuestos y el detalle del evento.** |
+| 12 | `prisma/eventos-migration-backend-permisos.sql` | `EventosUsuario.activo`, tabla `RegistroAuditoria`, permisos administrables (Finanzas, presupuestos), moneda ARS explícita en pagos a utileros. **Obligatorio antes del deploy de esta versión: sin la columna `activo` nadie puede iniciar sesión.** |
+| 13 | `prisma/eventos-migration-lugar-seguro.sql` | Lugar, dirección y datos del seguro del evento. **Obligatorio: sin estas columnas se cae el detalle del evento.** |
+| 14 | `prisma/eventos-migration-auditoria-utileros.sql` | Misma tabla `RegistroAuditoria` que el paso 12 (idempotente; no hace nada si el 12 ya corrió). |
+| 15 | `prisma/eventos-migration-agenda-tareas.sql` | Tabla `AgendaTarea` (agenda del inicio). **Obligatorio: sin ella se cae el calendario.** |
 
-En una base que ya tenía aplicados los pasos 1–7, alcanza con correr 8 → 14.
-Correr de nuevo cualquiera de los pasos 1 y 3–14 no cambia nada (el 11 aplica
+En una base que ya tenía aplicados los pasos 1–7, alcanza con correr 8 → 15.
+Correr de nuevo cualquiera de los pasos 1 y 3–15 no cambia nada (el 12 aplica
 sus cambios de permisos una sola vez, registrados en la tabla `_MigracionAplicada`).
 
 **Base nueva:** hoy no hay un script de bootstrap de `EventosUsuario` sin la
@@ -82,7 +83,7 @@ prisma generate && next build
 
 `npm run db:validate` valida el schema sin tocar la base.
 
-## Después del deploy de la versión de permisos (paso 11)
+## Después del deploy de la versión de permisos (paso 12)
 
 - Finanzas y Reportes dejan de depender de una lista de emails: es el permiso
   **"Ver Finanzas y Reportes"** (`navReportes`). El script conserva el acceso de

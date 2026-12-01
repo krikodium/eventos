@@ -55,6 +55,10 @@ CREATE INDEX IF NOT EXISTS "PresupuestoAuditoria_presupuestoId_idx"
 --   * `total` (Float legado) se espeja con el total ARS.
 -- Los presupuestos que solo tienen `items` JSON (sin sectores) no se tocan:
 -- quedan en 0 hasta que un admin los convierta desde la app.
+-- Copia de `total` antes de reescribirlo (una sola vez: si ya existe, no se toca).
+CREATE TABLE IF NOT EXISTS "_bk_presupuesto_total" AS
+  SELECT "id", "total", now() AS "copiadoAt" FROM "Presupuesto";
+
 UPDATE "Presupuesto" p
 SET
   "totalArs" = t."ars",

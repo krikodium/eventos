@@ -143,8 +143,7 @@ columnas nuevas en todas las pantallas del módulo):
 3. `prisma/eventos-migration-presupuesto-lineas.sql`
 4. `prisma/eventos-migration-presupuestos-totales.sql` ← nuevo
 
-`DEPLOY.md` no lista todavía los scripts de presupuestos: hay que agregarlos en
-ese orden después de los 7 actuales.
+Ya figuran en `DEPLOY.md` (pasos 9, 10 y 11).
 
 ## Auditorías (2026-11-26)
 
