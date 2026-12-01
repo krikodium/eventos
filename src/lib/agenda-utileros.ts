@@ -1,8 +1,7 @@
+import { fechaArgentina } from "./fechas";
+
 type ColumnaTarea = { tipo: string; label: string; offsetDias?: number };
 
-const fechaArgentina = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
-});
 
 /** Fechas relativas de la planilla. Las tareas adicionales quedan sin día asignado. */
 export function columnasTareas(diasArmado: number, presentes: ReadonlySet<string>): ColumnaTarea[] {
@@ -31,5 +30,5 @@ export function desplazarFecha(fecha: Date, dias: number): Date {
 
 /** Normaliza el día del evento antes de calcular la jornada, incluso con registros anteriores al mediodía UTC. */
 export function fechaJornadaUtilero(fechaEvento: Date, offsetDias: number): Date {
-  return desplazarFecha(new Date(`${fechaArgentina.format(fechaEvento)}T12:00:00Z`), offsetDias);
+  return desplazarFecha(new Date(`${fechaArgentina(fechaEvento)}T12:00:00Z`), offsetDias);
 }

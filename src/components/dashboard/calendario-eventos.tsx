@@ -352,7 +352,7 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
               Ver tareas sin fecha ({sinFecha.length})
             </button>
           )}
-          {mostrarTareas && tareas.length > sinFecha.length && (
+          {mostrarTareas && puedeVerTareas && tareas.length > sinFecha.length && (
             <p className="mt-3 text-xs leading-relaxed text-neutral-600">Las fechas de las tareas se estiman a partir de la planilla de cada evento.</p>
           )}
         </aside>

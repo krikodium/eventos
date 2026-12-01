@@ -281,7 +281,7 @@ export function PlanillaUtileros({
             </tbody>
             {mostrarMontos && <tfoot>
               <tr>
-                <td className="sticky left-0 z-10 font-semibold text-neutral-900">Total</td>
+                <td className="sticky left-0 z-10 bg-white font-semibold text-neutral-900">Total</td>
                 {columnas.map((c) => {
                   const suma = sumarMontos(utileros.flatMap((u) => tareas(u.id, c.tipo).map((tarea) => tarea.monto)));
                   return (

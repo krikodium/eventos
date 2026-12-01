@@ -1,6 +1,9 @@
 import { Prisma } from "@prisma/client";
+import { fechaArgentina } from "./fechas";
 import { ROL_COMPROMISO, esMovimientoPago } from "./pagos-proveedor-utils";
 import { monedaMovimientoRegistrado } from "./metodos-pago";
+
+export { fechaArgentina };
 
 export type PagoAgenda = {
   numeroFactura?: string | null;
@@ -24,9 +27,6 @@ export type AgendaEvento = {
     excedente: string; efectivo: string; transferencia: string; conFactura: string; sinImputar: string;
   }[];
 };
-export function fechaArgentina(fecha: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).format(fecha);
-}
 const decimal = (n: number) => new Prisma.Decimal(n.toString()).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 const fijo = (n: Prisma.Decimal) => n.toFixed(2, Prisma.Decimal.ROUND_HALF_UP);
 /** Aritmética decimal, sin convertir monedas. El Float heredado se lee como texto.

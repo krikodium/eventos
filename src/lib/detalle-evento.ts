@@ -35,11 +35,13 @@ export function equivalenteCobro(monto: number, metodo: string, tipoCambio?: num
 export type MovimientoEvento = {
   id: string;
   fecha: Date;
-  fuente: "Cliente" | "Proveedor" | "Caja chica";
+  fuente: "Cliente" | "Proveedor" | "Caja chica" | "Utileros";
   detalle: string;
   tercero?: string;
   rubro?: string;
   metodo: string;
+  /** Texto a mostrar en lugar del método (ej. "Jornales" para utileros). */
+  metodoLabel?: string;
   monto: number;
   tipoCambio?: number | null;
   factura?: string | null;

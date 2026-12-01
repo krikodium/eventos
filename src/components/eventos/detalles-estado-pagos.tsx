@@ -36,7 +36,8 @@ export function EstadoDePagos({ evento, ingresos, tipoCambioUsd }: {
   const sinTc = filas.filter(fila => fila.moneda === "USD" && fila.equivalente === null).length;
   const sinMoneda = filas.filter(fila => fila.moneda === null).length;
   const cobrado = filas.reduce((total, fila) => total.add(fila.equivalente ?? CERO), CERO);
-  const presupuesto = evento.presupuestoTotal === null ? null : decimalEvento(evento.presupuestoTotal);
+  // 0 (o null) es "sin cargar": un Decimal en cero sigue siendo un objeto truthy.
+  const presupuesto = evento.presupuestoTotal ? decimalEvento(evento.presupuestoTotal) : null;
   const saldo = presupuesto && sinTc === 0 && sinMoneda === 0 ? presupuesto.sub(cobrado) : null;
 
   return (

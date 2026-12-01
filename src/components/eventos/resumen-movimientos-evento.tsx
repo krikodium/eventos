@@ -48,7 +48,7 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
     <section id="movimientos" aria-labelledby="titulo-movimientos" className="movimientos-contenedor min-w-0 scroll-mt-24 space-y-4">
       <div>
         <h2 id="titulo-movimientos" className="text-xl font-semibold tracking-tight text-neutral-950">Resumen de movimientos</h2>
-        <p className="mt-1 text-sm text-neutral-500">{fuentesParciales ? "Movimientos visibles según tus permisos." : "Cobros a clientes, pagos a proveedores y gastos de caja chica."}</p>
+        <p className="mt-1 text-sm text-neutral-500">{fuentesParciales ? "Movimientos visibles según tus permisos." : "Cobros a clientes, pagos a proveedores, gastos de caja chica y jornales de utileros."}</p>
       </div>
       {sinMoneda > 0 && <p className="text-sm text-amber-800">Se excluyeron {sinMoneda} {sinMoneda === 1 ? "movimiento con método de pago inválido" : "movimientos con métodos de pago inválidos"} de los totales y del saldo.</p>}
       <div className="grid gap-x-8 gap-y-3 border-y border-neutral-200 py-3 sm:grid-cols-2">
@@ -87,7 +87,7 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
               <tbody className="divide-y divide-neutral-100">
                 {filas.map(fila => (
                   <tr key={fila.id} className="align-top">
-                    <td className="px-3 py-2.5"><span className="block tabular-nums">{fechaFila(fila)}</span><span className="block text-xs text-neutral-500">{metodoEvento(fila.metodo)}</span></td>
+                    <td className="px-3 py-2.5"><span className="block tabular-nums">{fechaFila(fila)}</span><span className="block text-xs text-neutral-500">{fila.metodoLabel ?? metodoEvento(fila.metodo)}</span></td>
                     <td className="px-3 py-2.5"><span className="block font-medium text-neutral-900">{fila.detalle}</span><span className="block text-xs text-neutral-500">{notaFila(fila)}</span></td>
                     {MONEDAS_EVENTO.flatMap(moneda => columnas.map((c, i) => (
                       <td key={`${moneda}-${c.id}`} className={`px-2 py-2.5 text-right text-[13px] tabular-nums ${i === 0 ? "border-l border-neutral-100" : ""} ${c.id === "saldo" ? "font-semibold" : "text-neutral-600"}`}>
@@ -103,7 +103,7 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
             {filas.map(fila => (
               <li key={fila.id} className="space-y-3 p-3 sm:p-4">
                 <div className="text-sm [overflow-wrap:anywhere]">
-                  <p className="text-xs text-neutral-500">{fechaFila(fila)} · {metodoEvento(fila.metodo)}</p>
+                  <p className="text-xs text-neutral-500">{fechaFila(fila)} · {fila.metodoLabel ?? metodoEvento(fila.metodo)}</p>
                   <p className="mt-1 font-medium text-neutral-900">{fila.detalle}</p>
                   <p className="text-xs text-neutral-500">{notaFila(fila)}</p>
                 </div>

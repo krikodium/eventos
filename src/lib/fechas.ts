@@ -33,3 +33,16 @@ export function validarFechaLimite(valor: unknown): { ok: true; fecha: Date | nu
   const fecha = fechaDesdeInput(valor);
   return fecha ? { ok: true, fecha } : { ok: false };
 }
+
+/**
+ * Día de calendario en Argentina ("YYYY-MM-DD").
+ * Las fechas sin hora se guardan hoy al mediodía UTC (ver lib/fechas.ts), pero
+ * los registros viejos quedaron a medianoche UTC exacta: leídos en hora
+ * argentina caerían el día anterior. Esos se toman por su fecha UTC.
+ */
+export function fechaArgentina(fecha: Date): string {
+  if (fecha.getUTCHours() === 0 && fecha.getUTCMinutes() === 0 && fecha.getUTCSeconds() === 0 && fecha.getUTCMilliseconds() === 0) {
+    return fecha.toISOString().slice(0, 10);
+  }
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit" }).format(fecha);
+}

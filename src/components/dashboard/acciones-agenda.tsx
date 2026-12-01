@@ -164,7 +164,9 @@ export function FilaAgendaProgramada({ tarea }: { tarea: TareaAgendaProgramada }
           body: JSON.stringify({ completada: valor }),
         });
         if (!respuesta.ok) throw new Error(await errorRespuesta(respuesta, "No se pudo actualizar el estado."));
-        router.refresh();
+        // Después de un await, la actualización tiene que ir en su propia
+        // transición: si no, el valor optimista vuelve atrás antes del refresh.
+        iniciarTransicion(() => router.refresh());
       } catch (error) {
         setError(error instanceof Error && !(error instanceof TypeError) ? error.message : "No se pudo actualizar el estado. Revisá la conexión.");
       }

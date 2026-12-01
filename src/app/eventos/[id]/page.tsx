@@ -1,9 +1,10 @@
+import { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { agendaEvento, fechaArgentina } from "@/lib/agenda-proveedores";
 import { auth } from "@/lib/auth";
 import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
-import { equivalenteCobro, type MovimientoEvento } from "@/lib/detalle-evento";
+import { decimalEvento, equivalenteCobro, type MovimientoEvento } from "@/lib/detalle-evento";
 import { TIPO_EVENTO } from "@/lib/estados";
 import { etiquetasIngresos, proximoNumeroDePago } from "@/lib/ingresos";
 import { fetchCompromisosResumenForEventoRaw } from "@/lib/pago-proveedor-raw";
@@ -57,6 +58,7 @@ export default async function EventoPage({ params, searchParams }: {
   const verCaja = permisos.cajaChicaVer;
   const verMovimientos = permisos.eventoVerFlujoPesos && (verCobros || verEstadoCobros || verPagosRealizados || verCaja);
   const verPresupuestos = permisos.navPresupuestos && verEstadoCobros;
+  const verMontosUtileros = isAdmin || permisos.planillaUtilerosVerPagosDetalle || permisos.planillaUtilerosEditarTareas;
 
   const pagosRealizados = evento.pagosProveedores.filter(esMovimientoPago);
   const items: ItemSeccion[] = [{ id: "resumen", label: "Detalle" }];
@@ -117,6 +119,22 @@ export default async function EventoPage({ params, searchParams }: {
       movimientos.push(...cajaEgresos.map((c): MovimientoEvento => ({
         id: `caja-${c.id}`, fuente: "Caja chica", fecha: c.fecha, monto: c.monto, metodo: c.metodoPago,
         tipoCambio: c.tipoCambio, sentido: "egreso", detalle: c.concepto || "Gasto de caja chica",
+      })));
+    }
+    // Jornales de utileros: costo del evento en ARS (un egreso por utilero, a la
+    // fecha del evento). Solo para quien puede ver los montos de utileros.
+    if (verMontosUtileros) {
+      const porUtilero = new Map<string, { nombre: string; total: Prisma.Decimal; tareas: number }>();
+      for (const t of evento.diasUtileros) {
+        const g = porUtilero.get(t.utileroId) ?? { nombre: t.utilero.nombre, total: new Prisma.Decimal(0), tareas: 0 };
+        g.total = g.total.add(decimalEvento(t.monto));
+        g.tareas += 1;
+        porUtilero.set(t.utileroId, g);
+      }
+      movimientos.push(...[...porUtilero.entries()].map(([utileroId, g]): MovimientoEvento => ({
+        id: `utilero-${utileroId}`, fuente: "Utileros", fecha: evento.fecha, monto: g.total.toNumber(),
+        metodo: "TRANSF_ARS", metodoLabel: "Jornales", sentido: "egreso",
+        detalle: `${g.tareas} ${g.tareas === 1 ? "tarea" : "tareas"}`, tercero: g.nombre, rubro: "Utileros",
       })));
     }
   }
