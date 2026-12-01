@@ -1,175 +1,206 @@
 import Link from "next/link";
-import { EstadoEventoBadge } from "@/components/ui/estado-badge";
+import { Badge, EstadoEventoBadge } from "@/components/ui/estado-badge";
+import { formatMonto } from "@/lib/montos-input";
+import type { PresupuestoVigente } from "@/lib/presupuestos/vigente";
+import type { TotalesDTO } from "@/lib/presupuestos/totales";
 import { EliminarPresupuesto } from "./eliminar-presupuesto";
 
-type EventoConPresupuestos = {
+export type EventoParaLanding = {
   id: string;
   nombre: string;
   cliente: string;
   fecha: Date;
   estado: string;
-  presupuestos: { id: string; total: number; createdAt: Date; presupuestoNro: string | null }[];
+  vigente: PresupuestoVigente | null;
 };
 
-type PresupuestoLibre = {
+export type PresupuestoLibre = {
   id: string;
   evento: string;
   cliente: string;
-  total: number;
   presupuestoNro: string | null;
   createdAt: Date;
+  totales: TotalesDTO;
+  pendienteConversion: boolean;
 };
 
-function money(value: number): string {
-  return value.toLocaleString("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    maximumFractionDigits: 0,
-  });
+function fechaCorta(value: Date): string {
+  return value.toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-function fechaCorta(value: Date): string {
-  return new Date(value).toLocaleDateString("es-AR", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+/** ARS y USD por separado. Nunca se suman. */
+function Totales({ totales }: { totales: TotalesDTO }) {
+  const ars = Number(totales.ARS);
+  const usd = Number(totales.USD);
+  return (
+    <span className="tabular-nums">
+      {formatMonto(ars, "ARS")}
+      {usd > 0 && <span className="text-neutral-500"> + {formatMonto(usd, "USD")}</span>}
+    </span>
+  );
 }
 
 export function PresupuestosLanding({
   eventos,
   libres,
-  puedeEliminar = false,
 }: {
-  eventos: EventoConPresupuestos[];
+  eventos: EventoParaLanding[];
   libres: PresupuestoLibre[];
-  puedeEliminar?: boolean;
 }) {
   return (
     <div className="space-y-10">
-      <section>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="section-eyebrow">Eventos</p>
-            <h2 className="text-lg font-semibold tracking-[-0.01em] text-neutral-950">
-              Elegí un evento para presupuestar
-            </h2>
+      {/* Libres primero: son los que esperan una acción (convertir o crear el evento). */}
+      <section aria-labelledby="libres-titulo">
+        <div className="mb-4">
+          <p className="section-eyebrow">Sin evento</p>
+          <h2 id="libres-titulo" className="text-lg font-semibold tracking-[-0.01em] text-neutral-950">
+            Presupuestos libres
+          </h2>
+          <p className="mt-1 text-sm text-neutral-500">
+            Todavía no son eventos. Cuando el cliente confirme, abrilo y usá “Crear evento”.
+          </p>
+        </div>
+
+        {libres.length === 0 ? (
+          <div className="card px-6 py-10 text-center">
+            <p className="text-sm text-neutral-500">No hay presupuestos sin evento.</p>
+            <Link href="/presupuestos/nuevo" className="btn btn-secondary btn-sm mt-4">
+              Presupuestar sin evento
+            </Link>
           </div>
-          <Link href="/presupuestos/nuevo" className="btn btn-secondary btn-sm">
-            Presupuesto sin evento
-          </Link>
+        ) : (
+          <ul className="card divide-y divide-neutral-100 overflow-hidden">
+            {libres.map((p) => (
+              <li key={p.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/presupuestos/${p.id}`}
+                      className="break-words font-semibold text-neutral-950 hover:text-accent-700"
+                    >
+                      {p.evento}
+                    </Link>
+                    {p.pendienteConversion ? (
+                      <Badge tono="warning">Para convertir</Badge>
+                    ) : (
+                      <Badge>Sin evento</Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-sm text-neutral-500">
+                    {p.cliente}
+                    {p.presupuestoNro && ` · Nº ${p.presupuestoNro}`} · creado {fechaCorta(p.createdAt)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                  <p className="text-sm font-semibold text-neutral-900">
+                    {p.pendienteConversion ? (
+                      <span className="font-normal text-amber-800">Pendiente de conversión</span>
+                    ) : (
+                      <Totales totales={p.totales} />
+                    )}
+                  </p>
+                  <div className="flex items-start gap-2">
+                    <Link href={`/presupuestos/${p.id}`} className="btn btn-secondary btn-sm">
+                      {p.pendienteConversion ? "Revisar" : "Abrir"}
+                    </Link>
+                    <EliminarPresupuesto id={p.id} nombre={p.evento} />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="eventos-titulo">
+        <div className="mb-4">
+          <p className="section-eyebrow">Eventos</p>
+          <h2 id="eventos-titulo" className="text-lg font-semibold tracking-[-0.01em] text-neutral-950">
+            Presupuesto de cada evento
+          </h2>
+          <p className="mt-1 text-sm text-neutral-500">
+            Se muestra la versión vigente (la última). Abrila para editar, o creá una versión nueva.
+          </p>
         </div>
 
         {eventos.length === 0 ? (
-          <div className="card px-6 py-12 text-center">
-            <p className="text-sm text-neutral-500">
-              Todavía no hay eventos cargados.
-            </p>
-            <div className="mt-4 flex justify-center gap-3">
-              <Link href="/eventos/nuevo" className="btn btn-primary btn-sm">
+          <div className="card px-6 py-10 text-center">
+            <p className="text-sm text-neutral-500">Todavía no hay eventos cargados.</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-3">
+              <Link href="/eventos/nuevo" className="btn btn-secondary btn-sm">
                 Crear evento
               </Link>
-              <Link href="/presupuestos/nuevo" className="btn btn-secondary btn-sm">
+              <Link href="/presupuestos/nuevo" className="btn btn-primary btn-sm">
                 Presupuestar sin evento
               </Link>
             </div>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="card divide-y divide-neutral-100 overflow-hidden">
             {eventos.map((evento) => {
-              const total = evento.presupuestos.reduce((s, p) => s + p.total, 0);
-              const cantidad = evento.presupuestos.length;
+              const v = evento.vigente;
               return (
-                <Link
+                <li
                   key={evento.id}
-                  href={`/presupuestos/nuevo?eventoId=${evento.id}`}
-                  className="card-interactive group flex flex-col gap-4 p-5"
+                  className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-neutral-950">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/eventos/${evento.id}`}
+                        className="break-words font-semibold text-neutral-950 hover:text-accent-700"
+                      >
                         {evento.nombre}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-neutral-500">{evento.cliente}</p>
+                      </Link>
+                      <EstadoEventoBadge estado={evento.estado} />
                     </div>
-                    <EstadoEventoBadge estado={evento.estado} />
+                    <p className="mt-0.5 text-sm text-neutral-500">
+                      {evento.cliente} · {fechaCorta(evento.fecha)}
+                    </p>
                   </div>
-
-                  <div className="flex items-end justify-between gap-3 border-t border-neutral-100 pt-4">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                        {cantidad === 0
-                          ? "Sin presupuestos"
-                          : `${cantidad} presupuesto${cantidad === 1 ? "" : "s"}`}
-                      </p>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-neutral-900">
-                        {cantidad === 0 ? fechaCorta(evento.fecha) : money(total)}
-                      </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                    <div className="text-sm sm:text-right">
+                      {v ? (
+                        <>
+                          <p className="font-semibold text-neutral-900">
+                            {v.pendienteConversion ? (
+                              <span className="font-normal text-amber-800">Para convertir</span>
+                            ) : (
+                              <Totales totales={v.totales} />
+                            )}
+                          </p>
+                          <p className="text-xs text-neutral-500">
+                            {v.presupuestoNro ? `Nº ${v.presupuestoNro} · ` : ""}
+                            {v.versiones === 1 ? "1 versión" : `${v.versiones} versiones`}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-neutral-500">Sin presupuesto</p>
+                      )}
                     </div>
-                    <span className="text-xs font-semibold text-accent-600 transition group-hover:translate-x-0.5">
-                      {cantidad === 0 ? "Presupuestar" : "Agregar"} →
-                    </span>
+                    <div className="flex gap-2">
+                      {v ? (
+                        <>
+                          <Link href={`/presupuestos/${v.id}`} className="btn btn-secondary btn-sm">
+                            Abrir
+                          </Link>
+                          <Link href={`/presupuestos/nuevo?eventoId=${evento.id}`} className="btn btn-ghost btn-sm">
+                            Nueva versión
+                          </Link>
+                        </>
+                      ) : (
+                        <Link href={`/presupuestos/nuevo?eventoId=${evento.id}`} className="btn btn-primary btn-sm">
+                          Presupuestar
+                        </Link>
+                      )}
+                    </div>
                   </div>
-                </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
-
-      {libres.length > 0 && (
-        <section>
-          <p className="section-eyebrow">Sin evento asignado</p>
-          <h2 className="mb-4 text-lg font-semibold tracking-[-0.01em] text-neutral-950">
-            Presupuestos libres
-          </h2>
-          <div className="table-wrap bg-white">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Evento</th>
-                  <th>Cliente</th>
-                  <th>Nº</th>
-                  <th>Creado</th>
-                  <th className="text-right">Total</th>
-                  <th className="text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {libres.map((p) => (
-                  <tr key={p.id}>
-                    <td className="font-medium text-neutral-900">
-                      <Link
-                        href={`/presupuestos/${p.id}`}
-                        className="hover:underline"
-                      >
-                        {p.evento}
-                      </Link>
-                    </td>
-                    <td>{p.cliente}</td>
-                    <td>{p.presupuestoNro ?? "—"}</td>
-                    <td>{fechaCorta(p.createdAt)}</td>
-                    <td className="text-right font-semibold tabular-nums text-neutral-900">
-                      {money(p.total)}
-                    </td>
-                    <td className="text-right">
-                      <div className="flex items-start justify-end gap-3">
-                      <Link
-                        href={`/presupuestos/${p.id}`}
-                        className="inline-flex min-h-9 items-center whitespace-nowrap text-xs font-semibold text-accent-600 hover:text-accent-900"
-                      >
-                        Abrir →
-                      </Link>
-                      {puedeEliminar && <EliminarPresupuesto id={p.id} nombre={p.evento} />}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

@@ -118,8 +118,18 @@ model Presupuesto {
   validez            Int      @default(15)
   presupuestoNro     String?
   formaPago          String?
+  /// LEGADO. Espejo en ARS de `totalArs` para lectores viejos; no usar en código nuevo.
   total              Float
+  /// LEGADO. Ítems del generador viejo. Solo se lee para convertirlos a
+  /// sectores/líneas (ver `itemsConvertidosAt`). Los presupuestos nuevos guardan [].
   items              Json
+  /// Total vigente al cliente en ARS (base + alternativas elegidas). Lo calcula
+  /// el servidor en la misma transacción de cada cambio. Nunca se mezcla con USD.
+  totalArs           Decimal  @default(0) @db.Decimal(16, 2)
+  /// Total vigente al cliente en USD. Mismo criterio que `totalArs`.
+  totalUsd           Decimal  @default(0) @db.Decimal(16, 2)
+  /// Cuándo se convirtió `items` a sectores/líneas. null = pendiente (si hay ítems).
+  itemsConvertidosAt DateTime?
   estadoEvento       String   @default("BORRADOR")
   honorariosTipo     String   @default("PORCENTAJE")
   honorariosMonto    Float    @default(0)
@@ -131,6 +141,8 @@ model Presupuesto {
 
   sectores PresupuestoSector[]
   lineas   PresupuestoLinea[]
+
+  @@index([eventoId])
 }
 
 /// Sector de un presupuesto. Agrupa líneas y permite armar alternativas.
@@ -314,6 +326,20 @@ model Ingreso {
   createdAt     DateTime @default(now())
 
   @@index([eventoId])
+}
+
+/// Rastro de cambios de un presupuesto (alta, sectores, líneas, conversión).
+/// Sin FK: el historial se conserva aunque se elimine el presupuesto.
+model PresupuestoAuditoria {
+  id            String   @id @default(cuid())
+  presupuestoId String
+  usuarioId     String
+  accion        String
+  /// JSON serializado con el antes/después o el resumen del cambio.
+  detalle       String
+  createdAt     DateTime @default(now())
+
+  @@index([presupuestoId])
 }
 
 // Sin FK: el historial se conserva aunque se elimine el registro original.

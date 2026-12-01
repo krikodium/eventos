@@ -1,5 +1,5 @@
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 
-export default function PresupuestoLoading() {
-  return <PageSkeleton variant="form" />;
+export default function PresupuestoDetalleLoading() {
+  return <PageSkeleton variant="detail" />;
 }
