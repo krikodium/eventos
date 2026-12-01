@@ -1,8 +1,36 @@
 import NextAuth from "next-auth";
+import { cache } from "react";
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { resolvePermisos, type EventosPermisos } from "./permisos";
+import { PERMISO_KEYS, resolvePermisos, type EventosPermisos } from "./permisos";
+
+type EstadoSesion = {
+  tienePassword: boolean;
+  activo: boolean;
+  authVersion: number;
+  role: string;
+  eventosPermisos: Prisma.JsonValue | null;
+};
+
+/**
+ * Estado vigente del usuario para validar y refrescar la sesión en cada
+ * request. Nunca trae el hash de la contraseña, solo si existe.
+ */
+const fetchEstadoSesion = cache(async function fetchEstadoSesion(userId: string): Promise<EstadoSesion | null> {
+  const rows = await prisma.$queryRaw<EstadoSesion[]>(Prisma.sql`
+    SELECT ("password" IS NOT NULL) AS "tienePassword",
+           "activo",
+           "authVersion",
+           "role"::text AS "role",
+           "eventosPermisos"
+    FROM "EventosUsuario"
+    WHERE "id" = ${userId}
+    LIMIT 1
+  `);
+  return rows[0] ?? null;
+});
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
@@ -31,10 +59,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             role: true,
             authVersion: true,
             eventosPermisos: true,
+            activo: true,
           },
         });
 
-        if (!user?.password) return null;
+        // Un usuario desactivado no entra aunque la contraseña sea correcta.
+        if (!user?.password || !user.activo) return null;
 
         const isValid = await compare(password, user.password);
         if (!isValid) return null;
@@ -66,13 +96,31 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           token.permisos = u.permisos;
         }
       } else if (token.id) {
-        const current = await prisma.eventosUsuario.findUnique({
-          where: { id: String(token.id) },
-          select: { password: true, authVersion: true, role: true, eventosPermisos: true },
-        });
-        if (!current?.password || current.authVersion !== token.authVersion) return null;
+        // En cada request: la sesión muere si el usuario se desactivó, perdió
+        // la contraseña o cambió su authVersion (reset de acceso, cambio de
+        // rol). Rol y permisos se recalculan desde la base, así que un cambio
+        // de permisos aplica sin volver a iniciar sesión.
+        let current: EstadoSesion | null;
+        try {
+          current = await fetchEstadoSesion(String(token.id));
+        } catch (err) {
+          // Base caída o en frío: no se desloguea a nadie por un error
+          // transitorio, pero tampoco se confía en el rol/permisos del token
+          // (podrían estar revocados). La sesión queda "sin verificar": sin
+          // permisos y la API responde 503 hasta el próximo request que lea la base.
+          console.error("auth: no se pudo validar la sesión contra la base", err);
+          return { ...token, sinVerificar: true };
+        }
+        if (
+          !current?.tienePassword ||
+          !current.activo ||
+          current.authVersion !== token.authVersion
+        ) {
+          return null;
+        }
         token.role = current.role;
         token.permisos = resolvePermisos(current.role, current.eventosPermisos);
+        delete token.sinVerificar;
       }
       return token;
     },
@@ -84,6 +132,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.role = String(token.role ?? "EMPLEADO");
         const fromToken = token.permisos as EventosPermisos | undefined;
         session.user.permisos = fromToken ?? resolvePermisos(session.user.role, null);
+        if (token.sinVerificar) {
+          // Falla cerrada: sin poder verificar contra la base, ningún privilegio.
+          session.user.sinVerificar = true;
+          session.user.role = "EMPLEADO";
+          session.user.permisos = Object.fromEntries(
+            PERMISO_KEYS.map((k) => [k, false])
+          ) as EventosPermisos;
+        }
       }
       return session;
     },

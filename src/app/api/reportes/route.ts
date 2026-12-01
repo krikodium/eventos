@@ -3,6 +3,7 @@ import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { puedeVerFinanzas } from "@/lib/acceso-finanzas";
+import { respuestaError } from "@/lib/errores-api";
 import { ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
 import {
   restarImportesArsSeguro,
@@ -14,7 +15,7 @@ import {
   idsEventosSinTipoCambio,
 } from "@/lib/reportes-financieros";
 
-export async function GET(req: NextRequest) {
+async function armarReporte(req: NextRequest) {
   const session = await auth();
   if (!session?.user || !puedeVerFinanzas(session.user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest) {
   const hasta = searchParams.get("hasta");
 
   if (modo === "historico" && alcance === "todo" && hasta) {
-    const [primerIngreso, primerPago, primeraCaja, primerEvento, primerDiaUtilero] =
+    // Los utileros no tienen fecha de pago: se atribuyen a la fecha del
+    // evento, que ya está contemplada en primerEvento.
+    const [primerIngreso, primerPago, primeraCaja, primerEvento] =
       await Promise.all([
         prisma.ingreso.aggregate({ _min: { fecha: true } }),
         prisma.pagoProveedor.aggregate({
@@ -36,14 +39,12 @@ export async function GET(req: NextRequest) {
         }),
         prisma.cajaChicaEvento.aggregate({ _min: { fecha: true } }),
         prisma.evento.aggregate({ _min: { fecha: true } }),
-        prisma.diaUtilero.aggregate({ _min: { createdAt: true } }),
       ]);
     const fechas = [
       primerIngreso._min.fecha,
       primerPago._min.fecha,
       primeraCaja._min.fecha,
       primerEvento._min.fecha,
-      primerDiaUtilero._min.createdAt,
     ].filter((fecha): fecha is Date => fecha instanceof Date);
     const primeraFecha = fechas.sort((a, b) => a.getTime() - b.getTime())[0];
     desde = (primeraFecha ?? new Date()).toISOString().slice(0, 10);
@@ -83,16 +84,14 @@ export async function GET(req: NextRequest) {
     include: { evento: true },
   });
 
+  // Utileros: SOLO por fecha del evento. Antes también entraban por
+  // createdAt, y una tarea cargada en otro mes caía en dos períodos distintos
+  // (o en uno que no le correspondía).
   const diasUtileros = await prisma.diaUtilero.findMany({
     where: {
-      OR: [
-        { createdAt: { gte: fechaDesde, lte: fechaHasta } },
-        {
-          evento: {
-            fecha: { gte: fechaDesde, lte: fechaHasta },
-          },
-        },
-      ],
+      evento: {
+        fecha: { gte: fechaDesde, lte: fechaHasta },
+      },
     },
     include: {
       utilero: true,
@@ -273,10 +272,7 @@ export async function GET(req: NextRequest) {
     mes.eventos.add(caja.eventoId);
   }
   for (const dia of utilerosComparables) {
-    const fechaEvento = dia.evento.fecha;
-    const fechaAtribucion =
-      fechaEvento >= fechaDesde && fechaEvento <= fechaHasta ? fechaEvento : dia.createdAt;
-    const mes = ensureMes(fechaAtribucion);
+    const mes = ensureMes(dia.evento.fecha);
     mes.utileros = sumarImportesArsSeguro([mes.utileros, dia.monto]);
     mes.eventos.add(dia.eventoId);
   }
@@ -343,4 +339,12 @@ export async function GET(req: NextRequest) {
     historico,
     eventosSinTipoCambio,
   });
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    return await armarReporte(req);
+  } catch (err) {
+    return respuestaError(err, "GET reportes", "No se pudo armar el reporte");
+  }
 }

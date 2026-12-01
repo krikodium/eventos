@@ -5,6 +5,8 @@ import { fechaDesdeInput, validarFechaLimite } from "@/lib/fechas";
 import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
 import { parseMontoPositivo, resolverMetodoPago, tipoCambioMovimiento } from "@/lib/metodos-pago";
 import { facturaValida } from "@/lib/movimientos-lote";
+import { verificarSaldoCotizaciones } from "@/lib/cotizaciones";
+import { respuestaError } from "@/lib/errores-api";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -115,6 +117,16 @@ export async function POST(req: Request) {
     }
 
     const pago = await prisma.$transaction(async (tx) => {
+      // Con la cotización bloqueada: lo imputado + este pago no puede superar su monto.
+      if (tieneCompromisoId) {
+        await verificarSaldoCotizaciones(tx, {
+          nuevos: new Map([[compromisoId as string, [montoValido]]]),
+          esperado: new Map([[
+            compromisoId as string,
+            { eventoId: String(eventoId), proveedorId: String(proveedorId), esUsd: metodoPagoValido.endsWith("_USD") },
+          ]]),
+        });
+      }
       const creado = await tx.pagoProveedor.create({
       data: {
         eventoId,
@@ -135,7 +147,6 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(pago);
   } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Error al crear pago" }, { status: 500 });
+    return respuestaError(err, "POST pago proveedor", "Error al crear pago");
   }
 }

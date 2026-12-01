@@ -1,39 +1,43 @@
-import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { guardarPagoUtilero, validarPagoUtilero } from "@/lib/pagos-utileros";
+import { ErrorNegocio, leerBodyObjeto, respuestaError, soloCampos } from "@/lib/errores-api";
+import { exigirPermiso, sesionApi } from "@/lib/sesion-api";
+import { bloquearEventoParaTareas } from "@/lib/tareas-utileros";
 
+/**
+ * Pagos a un utilero en un evento: anticipo, transferencia y efectivo. SIEMPRE ARS.
+ * Permiso: admin o `planillaUtilerosRegistrarPagos` (ver no alcanza para escribir).
+ *
+ * Si ya existe la fila (evento, utilero), solo se tocan los campos presentes
+ * en el body: antes un POST con un solo campo borraba los otros dos.
+ */
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.id || !session.user.permisos?.planillaUtilerosVerPagosDetalle) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
-  const usuario = session.user;
-
   try {
-    const body = await req.json().catch(() => null);
-    const { eventoId, utileroId } = body ?? {};
-    if (typeof eventoId !== "string" || !eventoId.trim() || typeof utileroId !== "string" || !utileroId.trim()) {
-      return NextResponse.json({ error: "Faltan eventoId o utileroId" }, { status: 400 });
+    const s = await sesionApi();
+    exigirPermiso(s.isAdmin || s.permisos.planillaUtilerosRegistrarPagos, "No tenés permiso para registrar pagos a utileros");
+    const body = await leerBodyObjeto(req);
+    soloCampos(body, ["eventoId", "utileroId", "anticipo", "montoTransferencia", "montoEfectivo"]);
+    const { eventoId, utileroId } = body;
+    if (typeof eventoId !== "string" || typeof utileroId !== "string" || !eventoId.trim() || !utileroId.trim()) {
+      throw new ErrorNegocio(400, "Faltan eventoId o utileroId");
     }
-    if (body.montoEfectivo !== undefined && usuario.role !== "ADMIN") {
-      return NextResponse.json({ error: "Solo un administrador puede registrar efectivo entregado" }, { status: 403 });
-    }
+    // El efectivo entregado en mano lo registra solo un administrador.
+    exigirPermiso(body.montoEfectivo === undefined || s.isAdmin, "Solo un administrador puede registrar efectivo entregado");
     const validacion = validarPagoUtilero(body);
-    if (!validacion.ok) return NextResponse.json({ error: validacion.error }, { status: 400 });
+    if (!validacion.ok) throw new ErrorNegocio(400, validacion.error);
 
-    const pago = await prisma.$transaction(async tx => {
-      // Bloquea también la primera carga, cuando aún no existe una fila de pago.
-      const evento = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Evento" WHERE "id" = ${eventoId} FOR UPDATE`;
-      if (!evento.length) return null;
+    const pago = await prisma.$transaction(async (tx) => {
+      // Bloquea el evento: serializa también la primera carga, cuando aún no
+      // existe la fila de pago (mismo lock que las tareas de utileros).
+      await bloquearEventoParaTareas(tx, eventoId);
       const utilero = await tx.utilero.findUnique({ where: { id: utileroId }, select: { id: true } });
-      if (!utilero) return null;
+      if (!utilero) throw new ErrorNegocio(404, "Utilero no encontrado");
       const antes = await tx.utileroEnEvento.findUnique({ where: { eventoId_utileroId: { eventoId, utileroId } } });
-      return guardarPagoUtilero(tx, eventoId, utileroId, antes, validacion.datos, usuario.id);
+      return guardarPagoUtilero(tx, eventoId, utileroId, antes, validacion.datos, s.usuarioId);
     });
-    return pago ? NextResponse.json(pago) : NextResponse.json({ error: "Evento o utilero no encontrado" }, { status: 404 });
+    return NextResponse.json(pago);
   } catch (err) {
-    console.error("POST utileros-evento:", err);
-    return NextResponse.json({ error: "Error al guardar" }, { status: 500 });
+    return respuestaError(err, "POST utileros-evento", "Error al guardar el pago del utilero");
   }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { crearAccesoTemporal } from "@/lib/acceso-temporal";
+import { registrarAuditoria } from "@/lib/auditoria";
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -24,16 +25,26 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   if (!target) return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
 
   const acceso = await crearAccesoTemporal();
-  await prisma.eventosUsuario.update({
-    where: { id },
-    data: {
-      password: null,
-      accesoTemporalHash: acceso.claveHash,
-      accesoTemporalExpiraAt: acceso.expiraAt,
-      accesoTemporalIntentos: 0,
-      accesoTemporalBloqueadoHasta: null,
-      authVersion: { increment: 1 },
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.eventosUsuario.update({
+      where: { id },
+      data: {
+        password: null,
+        accesoTemporalHash: acceso.claveHash,
+        accesoTemporalExpiraAt: acceso.expiraAt,
+        accesoTemporalIntentos: 0,
+        accesoTemporalBloqueadoHasta: null,
+        authVersion: { increment: 1 },
+      },
+    });
+    await registrarAuditoria(tx, {
+      entidad: "USUARIO",
+      entidadId: id,
+      eventoId: null,
+      usuarioId: session.user.id,
+      accion: "EDITAR",
+      detalle: { email: target.email, accion: "RESTABLECER_ACCESO", expiraAt: acceso.expiraAt },
+    });
   });
 
   return NextResponse.json(

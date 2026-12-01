@@ -16,6 +16,8 @@ declare module "next-auth" {
       name: string;
       role: string;
       permisos: EventosPermisos;
+      /** true = no se pudo validar contra la base: sin permisos (falla cerrada). */
+      sinVerificar?: boolean;
     };
   }
 }
@@ -26,5 +28,6 @@ declare module "next-auth/jwt" {
     role?: string;
     permisos?: EventosPermisos;
     authVersion?: number;
+    sinVerificar?: boolean;
   }
 }

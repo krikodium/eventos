@@ -1,9 +1,11 @@
 import type { DiaUtilero, Prisma } from "@prisma/client";
 import { registrarAuditoria } from "./auditoria";
+import { ErrorNegocio } from "./errores-api";
 
-export class ErrorTareaUtilero extends Error {
-  constructor(mensaje: string, public readonly status: 400 | 403 | 404) {
-    super(mensaje);
+/** Error de negocio de tareas de utileros: `respuestaError` lo devuelve con su status. */
+export class ErrorTareaUtilero extends ErrorNegocio {
+  constructor(mensaje: string, status: number) {
+    super(status, mensaje);
   }
 }
 

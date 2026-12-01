@@ -5,6 +5,9 @@ import { validarLote } from "@/lib/movimientos-lote";
 import { ROL_COMPROMISO } from "@/lib/pagos-proveedor-utils";
 import { resolvePermisos } from "@/lib/permisos";
 import { bloquearEventoParaTareas, ErrorTareaUtilero, guardarTareaUtilero } from "@/lib/tareas-utileros";
+import { registrarAuditoria } from "@/lib/auditoria";
+import { verificarSaldoCotizaciones } from "@/lib/cotizaciones";
+import { respuestaError } from "@/lib/errores-api";
 
 /**
  * Carga de varios movimientos de un evento en una sola operación.
@@ -167,11 +170,36 @@ export async function POST(
       }
     }
 
+    // Pagos del lote agrupados por la cotización a la que se imputan.
+    const nuevosPorCotizacion = new Map<string, number[]>();
+    // Lo validado arriba se revalida con la cotización bloqueada (moneda y proveedor).
+    const esperadoPorCotizacion = new Map<string, { eventoId: string; proveedorId: string; esUsd: boolean }>();
+    for (const mov of validacion.movimientos) {
+      if (mov.tipo !== "PROVEEDOR" || !mov.compromisoId) continue;
+      const lista = nuevosPorCotizacion.get(mov.compromisoId) ?? [];
+      lista.push(mov.monto);
+      nuevosPorCotizacion.set(mov.compromisoId, lista);
+      esperadoPorCotizacion.set(mov.compromisoId, {
+        eventoId,
+        proveedorId: mov.proveedorId,
+        esUsd: mov.metodoPago.endsWith("_USD"),
+      });
+    }
+
+    const usuarioId = session.user.id;
     await prisma.$transaction(async (tx) => {
+      // Primero, con las cotizaciones bloqueadas (FOR UPDATE): ninguna puede
+      // quedar con más imputado que su monto. Si alguna se pasa, no se escribe nada.
+      await verificarSaldoCotizaciones(tx, {
+        nuevos: nuevosPorCotizacion,
+        esperado: esperadoPorCotizacion,
+      });
+      // Tareas de utileros: mismo bloqueo del evento que el resto de sus rutas.
       if (utileroIds.length) await bloquearEventoParaTareas(tx, eventoId);
+
       for (const [indice, mov] of validacion.movimientos.entries()) {
         if (mov.tipo === "INGRESO") {
-          await tx.ingreso.create({
+          const ingreso = await tx.ingreso.create({
             data: {
               eventoId,
               monto: mov.monto,
@@ -182,6 +210,14 @@ export async function POST(
               tipoCambio: mov.tipoCambio,
               fecha: mov.fecha,
             },
+          });
+          await registrarAuditoria(tx, {
+            entidad: "INGRESO",
+            entidadId: ingreso.id,
+            eventoId,
+            usuarioId,
+            accion: "CREAR",
+            detalle: ingreso,
           });
         } else if (mov.tipo === "PROVEEDOR") {
           const pago = await tx.pagoProveedor.create({
@@ -201,11 +237,11 @@ export async function POST(
             },
           });
           await tx.pagoProveedorAuditoria.create({ data: {
-            pagoId: pago.id, usuarioId: session.user.id, accion: "CREAR",
+            pagoId: pago.id, usuarioId, accion: "CREAR",
             detalle: JSON.stringify({ eventoId, monto: String(mov.monto), metodoPago: mov.metodoPago, tipoCambio: mov.tipoCambio, rol: mov.rol, fecha: mov.fecha, fechaVencimiento: mov.fechaVencimiento, compromisoId: mov.compromisoId }),
           } });
         } else if (mov.tipo === "CAJA") {
-          await tx.cajaChicaEvento.create({
+          const caja = await tx.cajaChicaEvento.create({
             data: {
               eventoId,
               monto: mov.monto,
@@ -217,13 +253,23 @@ export async function POST(
               fecha: mov.fecha,
             },
           });
+          await registrarAuditoria(tx, {
+            entidad: "CAJA_CHICA",
+            entidadId: caja.id,
+            eventoId,
+            usuarioId,
+            accion: "CREAR",
+            detalle: caja,
+          });
         } else {
+          // La tarea es única por (evento, utilero, tipo). Recargar una que ya
+          // existe pisa su monto: eso es EDITAR y requiere su permiso.
           try {
             await guardarTareaUtilero(tx, { eventoId, utileroId: mov.utileroId, tipo: mov.tipoTarea },
               { dias: mov.dias, monto: mov.monto }, {
                 agregar: isAdmin || permisos.planillaUtilerosAgregar,
                 editar: isAdmin || permisos.planillaUtilerosEditarTareas,
-                usuarioId: session.user.id,
+                usuarioId,
               });
           } catch (err) {
             if (err instanceof ErrorTareaUtilero) throw new ErrorTareaUtilero(`Fila ${indice + 1}: ${err.message}`, err.status);
@@ -231,12 +277,15 @@ export async function POST(
           }
         }
       }
-    }, utileroIds.length ? { maxWait: 5000, timeout: 20000 } : undefined);
+    }, {
+      // Hasta 50 filas con su auditoría: el default de 5 s de Prisma es corto
+      // con Neon en frío, y un timeout descarta el lote entero.
+      maxWait: 5000,
+      timeout: 20000,
+    });
 
     return NextResponse.json({ ok: true, cantidad: validacion.movimientos.length });
   } catch (err) {
-    if (err instanceof ErrorTareaUtilero) return NextResponse.json({ error: err.message }, { status: err.status });
-    console.error("POST movimientos lote:", err);
-    return NextResponse.json({ error: "Error al guardar los movimientos" }, { status: 500 });
+    return respuestaError(err, "POST movimientos lote", "Error al guardar los movimientos");
   }
 }

@@ -1,92 +1,81 @@
-import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ErrorNegocio, leerBodyObjeto, respuestaError } from "@/lib/errores-api";
 import { parseDias, parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
+import { exigirPermiso, sesionApi } from "@/lib/sesion-api";
 import { esTipoTarea } from "@/lib/estados";
 import { montoSugeridoUtilero } from "@/lib/tarifas-utileros";
-import { bloquearEventoParaTareas, ErrorTareaUtilero, guardarTareaUtilero, respuestaTarea } from "@/lib/tareas-utileros";
+import { bloquearEventoParaTareas, guardarTareaUtilero, respuestaTarea } from "@/lib/tareas-utileros";
 
+/**
+ * Alta (o recarga) de una tarea de utilero en un evento. Montos en ARS.
+ *
+ * Permisos:
+ * - crear una tarea nueva: admin, `planillaUtilerosAgregar` o `planillaUtilerosEditarTareas`;
+ * - si la tarea (evento, utilero, tipo) ya existe, se pisa el monto: requiere
+ *   `planillaUtilerosEditarTareas` (con solo "agregar" es un 403);
+ * - montoTransferencia (legacy): `planillaUtilerosRegistrarPagos`; montoEfectivo: solo admin.
+ */
 export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.permisos) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  const perm = session.user.permisos;
-  if (!perm.planillaUtilerosAgregar && !perm.planillaUtilerosEditarTareas) {
-    return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  }
-
   try {
-    const body = await req.json().catch(() => null);
-    const { eventoId, utileroId, dias, tipo, monto, montoTransferencia, montoEfectivo } = body ?? {};
-    if (typeof eventoId !== "string" || !eventoId.trim() || typeof utileroId !== "string" || !utileroId.trim() || dias == null) {
-      return NextResponse.json(
-        { error: "Faltan campos: eventoId, utileroId, dias" },
-        { status: 400 }
-      );
+    const s = await sesionApi();
+    const p = s.permisos;
+    exigirPermiso(s.isAdmin || p.planillaUtilerosAgregar || p.planillaUtilerosEditarTareas);
+
+    const body = await leerBodyObjeto(req);
+    const { eventoId, utileroId, dias, tipo, monto, montoTransferencia, montoEfectivo } = body;
+    if (typeof eventoId !== "string" || typeof utileroId !== "string" || !eventoId.trim() || !utileroId.trim() || dias == null) {
+      throw new ErrorNegocio(400, "Faltan campos: eventoId, utileroId, dias");
     }
-    const tipoFinal = tipo ?? "EVENTO";
-    if (!esTipoTarea(tipoFinal)) {
-      return NextResponse.json({ error: "Tipo de tarea inválido" }, { status: 400 });
+    const tipoFinal = tipo === undefined || tipo === null || tipo === "" ? "EVENTO" : tipo;
+    if (!esTipoTarea(tipoFinal)) throw new ErrorNegocio(400, "Tipo de tarea inválido");
+
+    // Viáticos y extras van por tarea (un "día") y con monto obligatorio.
+    const esAdicional = tipoFinal === "VIATICOS" || tipoFinal === "EXTRA";
+    const diasNum = esAdicional ? 1 : parseDias(dias);
+    if (diasNum === null) throw new ErrorNegocio(400, "Los días deben ser mayores a cero (de a medio día)");
+    if (esAdicional && (monto == null || monto === "")) {
+      throw new ErrorNegocio(400, "Ingresá el monto del viático o extra");
+    }
+
+    const transf = parseMontoOpcional(montoTransferencia === "" ? undefined : montoTransferencia);
+    const efect = parseMontoOpcional(montoEfectivo === "" ? undefined : montoEfectivo);
+    if (!transf.ok || !efect.ok) throw new ErrorNegocio(400, "Monto de pago inválido");
+    if (transf.valor != null) {
+      exigirPermiso(s.isAdmin || p.planillaUtilerosRegistrarPagos, "No tenés permiso para registrar pagos a utileros");
+    }
+    if (efect.valor != null) {
+      exigirPermiso(s.isAdmin, "Solo un administrador puede registrar efectivo entregado");
     }
 
     const utilero = await prisma.utilero.findUnique({ where: { id: utileroId } });
-    if (!utilero) return NextResponse.json({ error: "Utilero no encontrado" }, { status: 404 });
+    if (!utilero) throw new ErrorNegocio(404, "Utilero no encontrado");
 
-    const esAdicional = tipoFinal === "VIATICOS" || tipoFinal === "EXTRA";
-    const diasNum = esAdicional ? 1 : parseDias(dias);
-    if (diasNum === null) {
-      return NextResponse.json({ error: "Los días deben ser mayores a cero (de a medio día)" }, { status: 400 });
-    }
-    if (esAdicional && (monto == null || monto === "")) {
-      return NextResponse.json({ error: "Ingresá el monto del viático o extra" }, { status: 400 });
-    }
     const montoFinal = parseMontoNoNegativo(
-      monto != null && monto !== "" ? monto : montoSugeridoUtilero(utilero, tipoFinal, diasNum),
+      monto != null && monto !== "" ? monto : montoSugeridoUtilero(utilero, tipoFinal, diasNum)
     );
-    if (montoFinal === null) {
-      return NextResponse.json({ error: "Monto inválido" }, { status: 400 });
-    }
-    const transf = parseMontoOpcional(montoTransferencia === "" ? undefined : montoTransferencia);
-    const efect = parseMontoOpcional(montoEfectivo === "" ? undefined : montoEfectivo);
-    if (!transf.ok || !efect.ok) {
-      return NextResponse.json({ error: "Monto de pago inválido" }, { status: 400 });
-    }
+    if (montoFinal === null) throw new ErrorNegocio(400, "Monto inválido");
 
-    // Pagos por tarea: no sumamos, reemplazamos/creamos
-    const data: {
-      dias: number;
-      monto: number;
-      montoTransferencia?: number | null;
-      montoEfectivo?: number | null;
-    } = {
+    const data: { dias: number; monto: number; montoTransferencia?: number | null; montoEfectivo?: number | null } = {
       dias: diasNum,
       monto: montoFinal,
     };
-
-    if (montoTransferencia != null && montoTransferencia !== "") {
-      if (!perm.planillaUtilerosVerPagosDetalle) {
-        return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-      }
-      data.montoTransferencia = transf.valor ?? null;
-    }
-    if (montoEfectivo != null && montoEfectivo !== "") {
-      if (!perm.planillaUtilerosVerPagosDetalle) {
-        return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-      }
-      data.montoEfectivo = efect.valor ?? null;
-    }
+    if (transf.valor != null) data.montoTransferencia = transf.valor;
+    if (efect.valor != null) data.montoEfectivo = efect.valor;
 
     const tarea = await prisma.$transaction(async (tx) => {
+      // Bloquea el evento (404 si no existe) antes de leer, autorizar y escribir.
       await bloquearEventoParaTareas(tx, eventoId);
+      // Si la tarea ya existe, pisar su monto es editar: requiere EditarTareas.
       return guardarTareaUtilero(tx, { eventoId, utileroId, tipo: tipoFinal }, data, {
-        agregar: perm.planillaUtilerosAgregar,
-        editar: perm.planillaUtilerosEditarTareas,
-        usuarioId: session.user.id,
+        agregar: s.isAdmin || p.planillaUtilerosAgregar || p.planillaUtilerosEditarTareas,
+        editar: s.isAdmin || p.planillaUtilerosEditarTareas,
+        usuarioId: s.usuarioId,
       });
     });
-    return NextResponse.json(respuestaTarea(tarea, perm.planillaUtilerosVerPagosDetalle));
+    // Sin permiso para ver pagos de utileros, no se devuelven los montos de pago.
+    return NextResponse.json(respuestaTarea(tarea, s.isAdmin || p.planillaUtilerosVerPagosDetalle));
   } catch (err) {
-    if (err instanceof ErrorTareaUtilero) return NextResponse.json({ error: err.message }, { status: err.status });
-    console.error(err);
-    return NextResponse.json({ error: "Error al registrar tarea" }, { status: 500 });
+    return respuestaError(err, "POST dias-utilero", "Error al registrar tarea");
   }
 }

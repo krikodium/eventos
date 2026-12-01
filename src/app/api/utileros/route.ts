@@ -3,9 +3,20 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseMontoNoNegativo, parseMontoOpcional } from "@/lib/metodos-pago";
 
+/**
+ * Catálogo con tarifas (montos ARS). Lo ven quienes tienen la sección
+ * Utileros o cargan/editan la planilla de utileros de un evento.
+ */
 export async function GET() {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  const p = session.user.permisos;
+  const permitido =
+    session.user.role === "ADMIN" ||
+    !!p?.navUtilerosCatalogo ||
+    !!p?.planillaUtilerosAgregar ||
+    !!p?.planillaUtilerosEditarTareas;
+  if (!permitido) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
 
   const utileros = await prisma.utilero.findMany({ orderBy: { nombre: "asc" } });
   return NextResponse.json(utileros);

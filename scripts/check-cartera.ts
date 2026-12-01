@@ -14,6 +14,7 @@ import {
   parseTipoCambioUsd,
   resolverMetodoPago,
 } from "../src/lib/metodos-pago";
+import { resolvePermisos } from "../src/lib/permisos";
 import { puedeVerFinanzas } from "../src/lib/acceso-finanzas";
 import {
   convertirFilasMonedaReporte,
@@ -184,11 +185,12 @@ check("API rechaza TC con parseo parcial", parseTipoCambioUsd("1200abc"), null);
 check("API rechaza TC infinito", parseTipoCambioUsd("Infinity"), null);
 check("API rechaza TC negativo", parseTipoCambioUsd("-1200"), null);
 check("evento con presupuesto y TC pendiente se etiqueta Falta TC", etiquetaAvanceCartera(sinTc), "Falta TC");
-check("Mateo puede ver Finanzas", puedeVerFinanzas({ email: "gestion@hermanascaradonti.com" }), true);
-check("Arturo puede ver Finanzas", puedeVerFinanzas({ email: "pagos@hermanascaradonti.com" }), true);
-check("Graciela puede ver Finanzas", puedeVerFinanzas({ email: "administracion@hermanascaradonti.com" }), true);
-check("otro administrador no hereda acceso financiero", puedeVerFinanzas({ email: "lola@hermanascaradonti.com" }), false);
-check("acceso financiero normaliza mayúsculas", puedeVerFinanzas({ email: "  PAGOS@HERMANASCARADONTI.COM " }), true);
+// Finanzas ya no depende de una lista de emails: es el permiso navReportes.
+check("admin ve Finanzas por default", puedeVerFinanzas({ role: "ADMIN", permisos: resolvePermisos("ADMIN", null) }), true);
+check("admin sin navReportes no ve Finanzas", puedeVerFinanzas({ role: "ADMIN", permisos: resolvePermisos("ADMIN", { navReportes: false }) }), false);
+check("empleado no ve Finanzas por default", puedeVerFinanzas({ role: "EMPLEADO", permisos: resolvePermisos("EMPLEADO", null) }), false);
+check("empleado con navReportes ve Finanzas", puedeVerFinanzas({ role: "EMPLEADO", permisos: resolvePermisos("EMPLEADO", { navReportes: true }) }), true);
+check("sin sesión no ve Finanzas", puedeVerFinanzas(null), false);
 
 const filasReporte = convertirFilasMonedaReporte([
   {

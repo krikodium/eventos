@@ -1,6 +1,7 @@
 import type { Prisma, UtileroEnEvento } from "@prisma/client";
 import { registrarAuditoria } from "./auditoria";
 import { parseMontoOpcional } from "./metodos-pago";
+import { metodosPagoUtilero } from "./utileros-evento";
 
 type DatosPago = {
   anticipo?: number;
@@ -43,15 +44,15 @@ export async function guardarPagoUtilero(
     monto === undefined || antes[campo as keyof DatosPago] === monto
   )) return antes;
 
+  // Moneda explícita: todo lo de utileros es ARS (ver utileros-evento.ts).
+  const montos = {
+    montoTransferencia: datos.montoTransferencia !== undefined ? datos.montoTransferencia : (antes?.montoTransferencia ?? null),
+    montoEfectivo: datos.montoEfectivo !== undefined ? datos.montoEfectivo : (antes?.montoEfectivo ?? null),
+  };
+  const data = { ...datos, ...metodosPagoUtilero(montos) };
   const pago = antes
-    ? await tx.utileroEnEvento.update({ where: { id: antes.id }, data: datos })
-    : await tx.utileroEnEvento.create({
-      data: {
-        eventoId, utileroId, ...datos,
-        metodoTransferencia: "TRANSF_ARS",
-        metodoEfectivo: "EFECTIVO_ARS",
-      },
-    });
+    ? await tx.utileroEnEvento.update({ where: { id: antes.id }, data })
+    : await tx.utileroEnEvento.create({ data: { eventoId, utileroId, ...data } });
   await registrarAuditoria(tx, {
     entidad: "UTILERO_EVENTO", entidadId: pago.id, eventoId, usuarioId,
     accion: antes ? "EDITAR" : "CREAR",
