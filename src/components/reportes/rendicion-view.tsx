@@ -49,7 +49,7 @@ type Detalle = {
   }>;
 };
 
-type Respuesta = Rendicion & { anio: number; anios: number[]; detalle: Detalle };
+type Respuesta = Rendicion & { anio: number; anios: number[]; verPresupuesto: boolean; detalle: Detalle };
 
 type Valores = Pick<
   EventoRendicion,
@@ -123,7 +123,8 @@ export function RendicionView() {
   }, [anio]);
 
   const filasIngresos: Fila[] = [
-    { key: "presupuesto", label: "Presupuestado", valor: (e) => e.presupuesto },
+    // Sin permiso de montos de presupuesto, la API los manda en 0: no se muestran.
+    ...(data?.verPresupuesto ? [{ key: "presupuesto", label: "Presupuestado", valor: (e: Valores) => e.presupuesto }] : []),
     { key: "cobrado", label: "Cobrado", valor: (e) => e.cobrado, tipo: "total" },
   ];
   const filasCosto: Fila[] = [
@@ -138,7 +139,7 @@ export function RendicionView() {
   ];
   const filasResultado: Fila[] = [
     { key: "res", label: "Resultado (cobrado − costo)", valor: (e) => e.resultado, tipo: "resultado" },
-    { key: "resp", label: "Resultado presupuestado", valor: (e) => e.resultadoPresupuestado, tipo: "resultado" },
+    ...(data?.verPresupuesto ? [{ key: "resp", label: "Resultado presupuestado", valor: (e: Valores) => e.resultadoPresupuestado, tipo: "resultado" as const }] : []),
     { key: "margen", label: "Margen sobre cobrado", valor: (e) => e.margen, tipo: "pct" },
   ];
 

@@ -62,6 +62,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (id === s.usuarioId && (nuevoRol === "EMPLEADO" || nuevoActivo === false)) {
       throw new ErrorNegocio(400, "No podés quitarte el rol de administrador ni desactivarte a vos mismo");
     }
+    if (id === s.usuarioId && permisosEntrada) {
+      throw new ErrorNegocio(400, "No podés cambiar tus propios permisos: pedíselo a otro administrador");
+    }
 
     const usuario = await prisma.$transaction(async (tx) => {
       // Serializa cambios sobre administradores: dos admins que se degradan en
@@ -103,6 +106,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const limpios: Record<string, boolean> = {};
         for (const k of PERMISO_KEYS) {
           if (typeof guardados[k] === "boolean") limpios[k] = guardados[k] as boolean;
+        }
+        // Finanzas (montos globales) solo lo otorga quien ya lo tiene.
+        if (permisosEntrada.navReportes === true && limpios.navReportes !== true) {
+          exigirPermiso(s.permisos.navReportes, "Solo quien ve Finanzas y Reportes puede otorgar ese permiso");
         }
         data.eventosPermisos = { ...limpios, ...permisosEntrada };
       }

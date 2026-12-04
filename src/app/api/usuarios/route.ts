@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { crearAccesoTemporal, normalizarEmail } from "@/lib/acceso-temporal";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { PERMISO_KEYS } from "@/lib/permisos";
+import { PERMISO_KEYS, permisosDe } from "@/lib/permisos";
 
 /** Solo claves de permiso conocidas con valor booleano; el resto se descarta. */
 function sanearPermisos(raw: unknown): Record<string, boolean> | null {
@@ -43,6 +43,10 @@ export async function POST(req: Request) {
     // Finanzas no viene con el rol: un admin nuevo arranca sin navReportes
     // y otro admin se lo da explícitamente desde Usuarios.
     const permisos = isAdmin ? { navReportes: false } : sanearPermisos(eventosPermisos);
+    // Finanzas (montos globales) solo lo otorga quien ya lo tiene.
+    if (permisos?.navReportes === true && !permisosDe(session.user)?.navReportes) {
+      return NextResponse.json({ error: "Solo quien ve Finanzas y Reportes puede otorgar ese permiso" }, { status: 403 });
+    }
 
     const acceso = await crearAccesoTemporal();
     const user = await prisma.$transaction(async (tx) => {

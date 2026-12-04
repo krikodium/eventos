@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { puedeVerFinanzas } from "@/lib/acceso-finanzas";
+import { permisosDe } from "@/lib/permisos";
 import { ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
 import { construirRendicion } from "@/lib/rendicion";
 import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
@@ -16,6 +17,9 @@ export async function GET(req: NextRequest) {
   if (!session?.user || !puedeVerFinanzas(session.user)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
+
+  // Finanzas muestra montos globales, pero el presupuesto pide además su permiso.
+  const verPresupuesto = session.user.role === "ADMIN" || permisosDe(session.user)?.verMontosPresupuesto === true;
 
   const anioTexto = new URL(req.url).searchParams.get("anio") ?? "";
   if (!/^\d{4}$/.test(anioTexto)) {
@@ -38,7 +42,7 @@ export async function GET(req: NextRequest) {
           cliente: true,
           fecha: true,
           estado: true,
-          presupuestoTotal: true,
+          presupuestoTotal: verPresupuesto,
           tipoCambioUsd: true,
         },
       }),
@@ -104,7 +108,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const rendicion = construirRendicion({
-      eventos,
+      eventos: eventos.map((e) => ({ ...e, presupuestoTotal: verPresupuesto ? e.presupuestoTotal ?? null : null })),
       ingresos,
       pagos: pagos.map((p) => ({ ...p, rubroNombre: p.rubro.nombre })),
       utileros,
@@ -119,6 +123,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       anio,
       anios,
+      verPresupuesto,
       ...rendicion,
       // Detalle para el Excel: mismas hojas que la planilla de cierre.
       detalle: {

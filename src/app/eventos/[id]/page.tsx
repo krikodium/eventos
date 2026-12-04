@@ -89,11 +89,13 @@ export default async function EventoPage({ params, searchParams }: {
     (!isAdmin && (t.montoEfectivo ?? 0) > 0));
   const tareasRestringidas = new Set(tareasConPagosRestringidos.map(t => t.id));
   const utilerosRestringidos = new Set(tareasConPagosRestringidos.map(t => t.utileroId));
-  if (!puedeRegistrarPagosUtileros) {
-    for (const p of evento.utilerosEnEvento) {
-      if (p.anticipo > 0 || (p.montoTransferencia ?? 0) > 0 || (p.montoEfectivo ?? 0) > 0) {
-        utilerosRestringidos.add(p.utileroId);
-      }
+  // Misma regla que DELETE /api/eventos/[id]/utileros/[utileroId].
+  for (const p of evento.utilerosEnEvento) {
+    if (
+      (!puedeRegistrarPagosUtileros && (p.anticipo > 0 || (p.montoTransferencia ?? 0) > 0)) ||
+      (!isAdmin && (p.montoEfectivo ?? 0) > 0)
+    ) {
+      utilerosRestringidos.add(p.utileroId);
     }
   }
   const utilerosRemovibles = puedeEliminarUtileros
@@ -242,7 +244,7 @@ export default async function EventoPage({ params, searchParams }: {
           </div>
           {(verMovimientos || permisos.eventoVerResumenTarjetas) && (
             <ResumenMovimientosEvento movimientos={movimientos} soloTotales={!verMovimientos} tcEvento={evento.tipoCambioUsd}
-              sinJornales={!verMontosUtileros}
+              sinJornales={!verMontosUtileros && evento.diasUtileros.length > 0}
               fuentesParciales={!verMontosUtileros || (verMovimientos && !((verCobros || verEstadoCobros) && verPagosRealizados && verCaja))} />
           )}
           {agenda && <EstadoProveedoresEvento agenda={agenda} />}
@@ -264,7 +266,7 @@ export default async function EventoPage({ params, searchParams }: {
               <summary className="min-h-10 cursor-pointer py-2 text-lg font-semibold text-neutral-950">Análisis de costos del evento en ARS</summary>
               <ResumenGastosEvento pagos={pagosParaGrafico} cajaChica={cajaParaGrafico}
                 diasUtileros={verMontosUtileros ? evento.diasUtileros.map(({ monto, tipo, utilero }) => ({ monto, tipo, utilero: { nombre: utilero.nombre } })) : []}
-                sinJornales={!verMontosUtileros}
+                sinJornales={!verMontosUtileros && evento.diasUtileros.length > 0}
                 movimientosSinTc={pagosRealizados.length - pagosParaGrafico.length + cajaEgresos.length - cajaParaGrafico.length}
               />
             </details>

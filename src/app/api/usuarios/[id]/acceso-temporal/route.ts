@@ -20,9 +20,12 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const target = await prisma.eventosUsuario.findUnique({
     where: { id },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, activo: true },
   });
   if (!target) return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
+  if (!target.activo) {
+    return NextResponse.json({ error: "El usuario está desactivado: reactivalo antes de darle acceso" }, { status: 409 });
+  }
 
   const acceso = await crearAccesoTemporal();
   await prisma.$transaction(async (tx) => {

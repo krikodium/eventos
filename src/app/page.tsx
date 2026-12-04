@@ -73,10 +73,19 @@ async function leerAgendaProveedores(ahora: Date, hoy: string, mes: string) {
   ventanaInicio.setUTCMonth(ventanaInicio.getUTCMonth() - 3);
   ventanaFin.setUTCMonth(ventanaFin.getUTCMonth() + 7);
   const cotizacionesDelMes = { rol: ROL_COMPROMISO, OR: intervalosArgentina(inicio, fin).map(fechaVencimiento => ({ fechaVencimiento })) };
+  // Deuda que no puede quedar afuera por la ventana: cotizaciones vencidas antes
+  // del mes visible o sin vencimiento, de cualquier evento. Las saldadas se
+  // descartan después (el saldo se calcula en memoria con sus pagos imputados).
+  const cotizacionesAnteriores: Prisma.PagoProveedorWhereInput = {
+    rol: ROL_COMPROMISO, OR: [{ fechaVencimiento: null }, { fechaVencimiento: { lt: inicio } }],
+  };
+  const enVentana = (fecha: Date) => fecha >= ventanaInicio && fecha < new Date(ventanaFin.getTime() + 3 * 60 * 60 * 1000);
   const pagosVisibles: Prisma.PagoProveedorWhereInput = { OR: [
     { evento: { OR: intervalosArgentina(ventanaInicio, ventanaFin).map(fecha => ({ fecha })) } },
     cotizacionesDelMes,
     { compromiso: cotizacionesDelMes },
+    cotizacionesAnteriores,
+    { compromiso: cotizacionesAnteriores },
   ] };
   const eventos = await prisma.evento.findMany({
     where: { pagosProveedores: { some: pagosVisibles } },
@@ -93,7 +102,13 @@ async function leerAgendaProveedores(ahora: Date, hoy: string, mes: string) {
     },
     orderBy: { fecha: "asc" },
   });
-  return eventos.map(evento => agendaEvento(evento, ahora));
+  return eventos.flatMap(evento => {
+    const agenda = agendaEvento(evento, ahora);
+    if (enVentana(evento.fecha)) return [agenda];
+    // Fuera de la ventana solo interesa lo pendiente o lo que vence en el mes visible.
+    const saldos = agenda.saldos.filter(saldo => saldo.pendiente !== "0.00" || saldo.vencimiento?.startsWith(mes));
+    return saldos.length > 0 ? [{ ...agenda, saldos }] : [];
+  });
 }
 
 async function leerEventosParaAgenda(hoy: string) {

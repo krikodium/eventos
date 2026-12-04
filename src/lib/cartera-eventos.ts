@@ -41,6 +41,14 @@ export type DatosCartera = {
 type Cobranza = {
   presupuesto: TotalesDTO | null;
   pendienteConversion: boolean;
+  /** Sin presupuesto vigente: se usa Evento.presupuestoTotal (ARS, carga manual). */
+  heredado: boolean;
+  /**
+   * Hay cobros en una moneda que el presupuesto no tiene (p. ej. presupuesto ARS
+   * y seña en USD). No hay regla de imputación entre monedas: el saldo queda en
+   * null (desconocido) en vez de mostrar uno inflado, y el evento no cuenta como saldado.
+   */
+  cobroOtraMoneda: boolean;
   cobrado: TotalesDTO;
   porCobrar: TotalesDTO | null;
 };
@@ -174,20 +182,31 @@ export function montoMovimientoEnArs(
 
 function calcularCobranza(
   ingresos: MovimientoCartera[],
-  vigente: Pick<PresupuestoVigente, "totales" | "pendienteConversion"> | undefined
+  vigente: Pick<PresupuestoVigente, "totales" | "pendienteConversion"> | undefined,
+  presupuestoTotalHeredado: number | null | undefined
 ): Cobranza {
   const cobros = { ARS: CERO, USD: CERO };
   for (const ingreso of ingresos) {
     const moneda = monedaMovimientoRegistrado(ingreso.metodoPago);
     if (moneda) cobros[moneda] = cobros[moneda].add(decimalEvento(ingreso.monto));
   }
-  const presupuesto = vigente && !vigente.pendienteConversion ? vigente.totales : null;
+  const heredado = !vigente && (presupuestoTotalHeredado ?? 0) > 0;
+  const presupuesto: TotalesDTO | null = vigente
+    ? (vigente.pendienteConversion ? null : vigente.totales)
+    : heredado
+      ? { ARS: decimalEvento(presupuestoTotalHeredado ?? 0).toFixed(2), USD: "0.00" }
+      : null;
+  const cobroOtraMoneda = !!presupuesto && MONEDAS_EVENTO.some(
+    moneda => cobros[moneda].gt(0) && decimalEvento(presupuesto[moneda]).lte(0)
+  );
   const saldo = (moneda: Moneda) => Prisma.Decimal.max(decimalEvento(presupuesto?.[moneda] ?? "0").sub(cobros[moneda]), 0).toFixed(2);
   return {
     presupuesto,
     pendienteConversion: vigente?.pendienteConversion ?? false,
+    heredado,
+    cobroOtraMoneda,
     cobrado: { ARS: cobros.ARS.toFixed(2), USD: cobros.USD.toFixed(2) },
-    porCobrar: presupuesto ? { ARS: saldo("ARS"), USD: saldo("USD") } : null,
+    porCobrar: presupuesto && !cobroOtraMoneda ? { ARS: saldo("ARS"), USD: saldo("USD") } : null,
   };
 }
 
@@ -200,7 +219,7 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
 
   return datos.eventos.map((evento) => {
     const cobros = ingresosPorEvento.get(evento.id) ?? [];
-    const cobranza = datos.presupuestos ? calcularCobranza(cobros, datos.presupuestos.get(evento.id)) : undefined;
+    const cobranza = datos.presupuestos ? calcularCobranza(cobros, datos.presupuestos.get(evento.id), evento.presupuestoTotal) : undefined;
     const ingresos = sumarMovimientosEnArs(
       cobros,
       evento.tipoCambioUsd
@@ -292,6 +311,8 @@ async function cargarDatosCarteraDesdePrisma(verMontosPresupuesto: boolean): Pro
         estado: true,
         tipo: true,
         tipoCambioUsd: true,
+        // Respaldo para eventos sin presupuesto vigente; solo con permiso de montos.
+        presupuestoTotal: verMontosPresupuesto,
       },
     }),
     prisma.ingreso.findMany({
@@ -329,8 +350,10 @@ export async function fetchCarteraEventos(
 
 export function resumenCobranza(eventos: EventoCartera[]) {
   const filas = eventos.flatMap(evento => evento.cobranza ? [evento.cobranza] : []);
+  // Presupuesto y saldo solo de eventos con saldo calculable: si no, el avance se infla.
+  const conSaldo = filas.filter(fila => fila.porCobrar !== null);
   const total = (campo: "presupuesto" | "cobrado" | "porCobrar", moneda: Moneda) =>
-    filas.reduce((suma, fila) => suma.add(fila[campo]?.[moneda] ?? "0"), CERO).toFixed(2);
+    (campo === "cobrado" ? filas : conSaldo).reduce((suma, fila) => suma.add(fila[campo]?.[moneda] ?? "0"), CERO).toFixed(2);
   const porMoneda = (campo: "presupuesto" | "cobrado" | "porCobrar"): TotalesDTO =>
     ({ ARS: total(campo, "ARS"), USD: total(campo, "USD") });
   const presupuesto = porMoneda("presupuesto");
@@ -339,6 +362,7 @@ export function resumenCobranza(eventos: EventoCartera[]) {
   return {
     presupuesto, porCobrar, cobrado: porMoneda("cobrado"), avance: { ARS: avance("ARS"), USD: avance("USD") },
     presupuestosPendientes: filas.filter(fila => fila.pendienteConversion).length,
+    cobrosOtraMoneda: filas.filter(fila => fila.cobroOtraMoneda).length,
   };
 }
 
@@ -436,7 +460,7 @@ export function filtrarCartera(
       ? MONEDAS_EVENTO.some(moneda => decimalEvento(c.porCobrar?.[moneda] ?? "0").gt(0))
       : evento.porCobrar !== null && evento.porCobrar > 0;
     if (filtros.cobranza === "saldo" && !tieneSaldo) return false;
-    if (filtros.cobranza === "saldados" && !(conPresupuesto && !tieneSaldo && (c || evento.porCobrar === 0))) return false;
+    if (filtros.cobranza === "saldados" && !(conPresupuesto && !tieneSaldo && !c?.cobroOtraMoneda && (c || evento.porCobrar === 0))) return false;
     if (filtros.cobranza === "sin-presupuesto" && (conPresupuesto || c?.pendienteConversion)) return false;
 
     if (filtros.periodo !== "todos") {

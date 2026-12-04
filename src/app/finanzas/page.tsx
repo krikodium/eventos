@@ -78,6 +78,9 @@ export default async function FinanzasPage() {
         {cobranza && cobranza.presupuestosPendientes > 0 && (
           <Alert tone="warning">Hay {cobranza.presupuestosPendientes} presupuestos pendientes de conversión fuera del saldo por cobrar.</Alert>
         )}
+        {cobranza && cobranza.cobrosOtraMoneda > 0 && (
+          <Alert tone="warning">Hay {cobranza.cobrosOtraMoneda} eventos con cobros en una moneda que su presupuesto no tiene. Quedan fuera del saldo por cobrar.</Alert>
+        )}
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <section className="min-w-0">

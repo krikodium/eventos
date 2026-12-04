@@ -203,7 +203,7 @@ export function CajaMovil({
                 </select>
               </Field>
               {moneda === "USD" && <Field label="Tipo de cambio del día (ARS por USD)"
-                hint="Si lo dejás vacío, se usa el tipo de cambio del evento para los totales en pesos.">
+                hint="Si lo dejás vacío, se usa el del evento. Si el evento no tiene, este gasto no suma en los totales en pesos.">
                 <input inputMode="decimal" autoComplete="off" value={tipoCambio} onChange={e => setTipoCambio(e.target.value)} placeholder="Ej. 1.215" />
               </Field>}
             </fieldset>

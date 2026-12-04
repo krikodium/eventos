@@ -216,7 +216,7 @@ export function AgendaProveedores({ eventos, puedeEditar, puedePagar }: {
   return (
     <section id="pagos-proveedores" className="scroll-mt-[calc(var(--app-header-h)+1rem)]">
       <SectionHeading className="mb-3" title="Pagos a proveedores"
-        description="Cotizaciones de eventos de los últimos tres meses y los próximos seis, más los vencimientos del mes del calendario." />
+        description="Cotizaciones de eventos de los últimos tres meses y los próximos seis, los vencimientos del mes del calendario y toda deuda vencida o sin vencimiento." />
       <div className="surface">
         <div className="space-y-4 px-4 py-4 sm:px-5">
           <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">

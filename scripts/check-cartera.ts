@@ -221,6 +221,44 @@ check(
   ["reporte-con-tc"]
 );
 
+// --- Cobranza por moneda con presupuesto vigente / heredado ---
+{
+  const evBase = { cliente: "C", organizadora: null, fecha: new Date("2026-09-01T12:00:00Z"), estado: "CONFIRMADO", tipo: "PARTICULAR", tipoCambioUsd: null };
+  const cartera = construirCarteraEventos({
+    eventos: [
+      { ...evBase, id: "heredado", nombre: "Heredado", presupuestoTotal: 1000 },
+      { ...evBase, id: "otra", nombre: "Otra moneda", presupuestoTotal: null },
+      { ...evBase, id: "normal", nombre: "Normal", presupuestoTotal: null },
+      { ...evBase, id: "nada", nombre: "Sin presupuesto", presupuestoTotal: null },
+    ],
+    ingresos: [
+      { eventoId: "heredado", monto: 400, metodoPago: "TRANSF_ARS" },
+      { eventoId: "otra", monto: 100, metodoPago: "EFECTIVO_USD" },
+      { eventoId: "normal", monto: 300, metodoPago: "TRANSF_ARS" },
+      { eventoId: "normal", monto: 50, metodoPago: "TRANSF_USD", tipoCambio: 1000 },
+    ],
+    proveedores: [], utileros: [], cajaChica: [],
+    presupuestos: new Map([
+      ["otra", { totales: { ARS: "5000.00", USD: "0.00" }, pendienteConversion: false }],
+      ["normal", { totales: { ARS: "1000.00", USD: "80.00" }, pendienteConversion: false }],
+    ]),
+  });
+  const por = (id: string) => cartera.find(e => e.id === id)!.cobranza!;
+  check("heredado: usa presupuestoTotal en ARS", por("heredado").porCobrar, { ARS: "600.00", USD: "0.00" });
+  check("heredado: marcado", por("heredado").heredado, true);
+  check("cobro USD sobre presupuesto solo ARS: saldo desconocido", por("otra").porCobrar, null);
+  check("cobro USD sobre presupuesto solo ARS: marcado", por("otra").cobroOtraMoneda, true);
+  check("por moneda sin mezclar", por("normal").porCobrar, { ARS: "700.00", USD: "30.00" });
+  check("sin presupuesto ni heredado", por("nada").presupuesto, null);
+  const filtros: FiltrosCartera = { busqueda: "", estado: "todos", tipo: "todos", periodo: "todos", cobranza: "saldados", orden: "fecha", moneda: "ARS" } as FiltrosCartera;
+  check("otra moneda no cuenta como saldado", filtrarCartera(cartera, filtros, hoy).map(e => e.id).includes("otra"), false);
+  const sinPermiso = construirCarteraEventos({
+    eventos: [{ ...evBase, id: "x", nombre: "X", presupuestoTotal: 1000 }],
+    ingresos: [], proveedores: [], utileros: [], cajaChica: [], presupuestos: null,
+  });
+  check("sin permiso: no viaja presupuesto", [sinPermiso[0].cobranza, sinPermiso[0].presupuesto], [undefined, 0]);
+}
+
 void (async () => {
   const errorEsperado = new Error("fallo proveedor");
   let errorPropagado: unknown;

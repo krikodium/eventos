@@ -112,6 +112,8 @@ function FilaEvento({ evento }: { evento: EventoCartera }) {
               <ImportesPorMoneda importes={evento.cobranza.porCobrar} />
             </>}
             {evento.cobranza?.pendienteConversion && <span className="block text-amber-800">Presupuesto pendiente</span>}
+            {evento.cobranza?.cobroOtraMoneda && <span className="block text-amber-800">Cobros en otra moneda</span>}
+            {evento.cobranza?.heredado && <span className="block font-normal text-neutral-600">Total cargado a mano</span>}
             {evento.movimientosUsdSinTipoCambio > 0 && <span className="block text-amber-800">Falta tipo de cambio</span>}
           </span>
           <span><EstadoEventoBadge estado={evento.estado} /></span>
@@ -168,6 +170,9 @@ export function CarteraEventos({ eventos, verMontosPresupuesto, referencia }: {
       ]} />}
       {cobranza && cobranza.presupuestosPendientes > 0 && (
         <Alert tone="warning">Hay {cobranza.presupuestosPendientes} presupuestos pendientes de conversión fuera de los saldos por cobrar.</Alert>
+      )}
+      {cobranza && cobranza.cobrosOtraMoneda > 0 && (
+        <Alert tone="warning">Hay {cobranza.cobrosOtraMoneda} eventos con cobros en una moneda que su presupuesto no tiene. Quedan fuera del saldo por cobrar hasta revisarlos.</Alert>
       )}
       <div className="grid grid-cols-2 gap-3 pb-2 lg:grid-cols-3">
         <Field label="Buscar" className="col-span-2 lg:col-span-1">

@@ -12,7 +12,8 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedCallback = searchParams.get("callbackUrl") || "/";
-  const callbackUrl = requestedCallback.startsWith("/") && !requestedCallback.startsWith("//")
+  // Solo rutas internas: "/\evil.com" el navegador lo normaliza a "//evil.com".
+  const callbackUrl = requestedCallback.startsWith("/") && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
     ? requestedCallback
     : "/";
   const activado = searchParams.get("activado") === "1";
