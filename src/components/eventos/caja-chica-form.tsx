@@ -2,6 +2,12 @@
 
 import { cajaSentidoEsEgreso } from "@/lib/caja-chica-pesos";
 import { formatMonto, monedaDeMetodo } from "@/lib/montos-input";
+import { Alert } from "@/components/ui/alert";
+import { EmptyState } from "@/components/ui/empty-state";
+import { KpiBand } from "@/components/ui/kpi-band";
+import { fechaArgentina } from "@/lib/fechas";
+import { decimalEvento, importeEvento } from "@/lib/detalle-evento";
+import { useAccionesMovimiento } from "./acciones-movimiento";
 import { TcDetalle } from "./pagos-proveedores";
 
 /**
@@ -34,43 +40,34 @@ export function CajaChicaForm({
   movimientos,
   saldos,
   tcEvento = null,
+  puedeEditar,
 }: {
   movimientos: Movimiento[];
+  puedeEditar: boolean;
   tcEvento?: number | null;
   /** Calculados en el servidor con decimales exactos (saldosCajaPorMoneda). */
   saldos: { saldoArs: string; saldoUsd: string };
 }) {
   const ordenados = [...movimientos].sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
-  const ars = Number(saldos.saldoArs);
-  const usd = Number(saldos.saldoUsd);
+  const { acciones, dialogos } = useAccionesMovimiento();
+  const arsNegativo = decimalEvento(saldos.saldoArs).lt(0);
+  const usdNegativo = decimalEvento(saldos.saldoUsd).lt(0);
 
   return (
     <div className="space-y-4">
-      <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-neutral-200 bg-white sm:divide-x sm:divide-neutral-200">
-        <div className="px-5 py-4">
-          <dt className="text-[12px] font-medium text-neutral-500">Saldo en pesos</dt>
-          <dd className={`mt-1 text-2xl font-semibold tabular-nums ${ars < 0 ? "text-rose-700" : "text-neutral-950"}`}>
-            {formatMonto(ars, "ARS")}
-          </dd>
-        </div>
-        <div className="px-5 py-4">
-          <dt className="text-[12px] font-medium text-neutral-500">Saldo en dólares</dt>
-          <dd className={`mt-1 text-2xl font-semibold tabular-nums ${usd < 0 ? "text-rose-700" : "text-neutral-950"}`}>
-            {formatMonto(usd, "USD")}
-          </dd>
-        </div>
-      </dl>
-      {(ars < 0 || usd < 0) && (
-        <p className="text-[13px] text-amber-800">
-          Saldo negativo: salió más plata de la que entró. Registrá la reposición con “Entra a caja”.
-        </p>
+      <KpiBand label="Saldos de caja chica" items={[
+        { label: "Saldo en pesos", value: importeEvento(saldos.saldoArs, "ARS"), tone: arsNegativo ? "negative" : "neutral" },
+        { label: "Saldo en dólares", value: importeEvento(saldos.saldoUsd, "USD"), tone: usdNegativo ? "negative" : "neutral" },
+      ]} />
+      {(arsNegativo || usdNegativo) && (
+        <Alert tone="warning">Saldo negativo. Registrá la reposición con “Entra a caja”.</Alert>
       )}
-
+      {dialogos}
       {ordenados.length === 0 ? (
-        <p className="empty">Todavía no hay movimientos de caja chica.</p>
+        <div className="surface"><EmptyState compact title="Todavía no hay movimientos de caja chica" /></div>
       ) : (
-        <div className="table-wrap bg-white">
-          <table className="table">
+        <div className="table-wrap">
+          <table className="table table-stack">
             <thead>
               <tr>
                 <th>Fecha</th>
@@ -78,7 +75,8 @@ export function CajaChicaForm({
                 <th>Concepto</th>
                 <th>Encargado/a</th>
                 <th>Forma de pago</th>
-                <th className="text-right">Monto</th>
+                <th className="num">Monto</th>
+                {puedeEditar && <th><span className="sr-only">Acciones</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -86,20 +84,27 @@ export function CajaChicaForm({
                 const egreso = cajaSentidoEsEgreso(c.sentido);
                 return (
                   <tr key={c.id}>
-                    <td className="whitespace-nowrap tabular-nums">{new Date(c.fecha).toLocaleDateString("es-AR")}</td>
-                    <td>
+                    <td data-label="Fecha" className="tabular-nums">{fechaArgentina(c.fecha).split("-").reverse().join("/")}</td>
+                    <td data-label="Movimiento">
                       <span className={`badge ${egreso ? "badge-neutral" : "badge-success"}`}>
                         {egreso ? "Sale" : "Entra"}
                       </span>
                     </td>
-                    <td>{c.concepto || "—"}</td>
-                    <td>{c.empleadaEncargada}</td>
-                    <td className="whitespace-nowrap">{METODOS[c.metodoPago ?? ""] ?? "Efectivo ARS"}</td>
-                    <td className={`whitespace-nowrap text-right font-semibold tabular-nums ${egreso ? "text-neutral-900" : "text-emerald-700"}`}>
+                    <td data-primary className="break-words">{c.concepto || "Movimiento de caja"}</td>
+                    <td data-label="Encargado/a" className="break-all">{c.empleadaEncargada}</td>
+                    <td data-label="Forma de pago">{METODOS[c.metodoPago ?? ""] ?? "Efectivo ARS"}</td>
+                    <td data-label="Monto" className={`num font-semibold ${egreso ? "text-neutral-900" : "text-emerald-700"}`}>
+                      <span>
                       {egreso ? "− " : "+ "}
                       {formatMonto(c.monto, monedaDeMetodo(c.metodoPago))}
                       <TcDetalle monto={c.monto} metodoPago={c.metodoPago} tipoCambio={c.tipoCambio} tcEvento={tcEvento} />
+                      </span>
                     </td>
+                    {puedeEditar && <td>{acciones({
+                      movimiento: c, etiqueta: c.concepto || (egreso ? "Salida de caja" : "Entrada de caja"),
+                      datos: { clase: "caja", sentido: egreso ? "EGRESO" : "INGRESO", empleadaEncargada: c.empleadaEncargada },
+                      editar: true, eliminar: true,
+                    })}</td>}
                   </tr>
                 );
               })}

@@ -268,10 +268,10 @@ function CargaMonetaria({
   const etiquetaPago = proximoPago > 1 ? `Pago ${proximoPago}` : "Pago";
 
   return (
-    <form onSubmit={guardar} className="registro" noValidate aria-labelledby="registro-titulo">
+    <form onSubmit={guardar} className="surface" noValidate aria-labelledby="registro-titulo">
       <header className="registro-header">
         <h2 id="registro-titulo">{rol === ROL_COMPROMISO ? "Registrar cotización" : textos.titulo}</h2>
-        <p className="hidden text-[12px] text-neutral-400 sm:block">
+        <p className="hidden text-[12px] text-neutral-500 sm:block">
           <kbd>Enter</kbd> guarda · <kbd>Tab</kbd> recorre la lista
         </p>
       </header>
@@ -642,7 +642,7 @@ function CargaTareasUtilero({
   }
 
   return (
-    <form onSubmit={guardar} className="registro" noValidate aria-labelledby="registro-tareas-titulo" aria-busy={guardando}>
+    <form onSubmit={guardar} className="surface" noValidate aria-labelledby="registro-tareas-titulo" aria-busy={guardando}>
       <header className="registro-header">
         <h2 id="registro-tareas-titulo">Cargar tareas de utilero</h2>
       </header>

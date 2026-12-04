@@ -1,4 +1,6 @@
-import { fechaArgentina } from "@/lib/agenda-proveedores";
+import { fechaArgentina } from "@/lib/fechas";
+import { Alert } from "@/components/ui/alert";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   CERO,
   equivalenteCobro,
@@ -29,11 +31,12 @@ function notaFila(fila: Fila) {
 
 const fechaFila = (fila: Fila) => fechaArgentina(fila.fecha).split("-").reverse().join("/");
 
-export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, fuentesParciales }: {
+export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, fuentesParciales, sinJornales }: {
   movimientos: MovimientoEvento[];
   soloTotales: boolean;
   tcEvento: number | null;
   fuentesParciales: boolean;
+  sinJornales: boolean;
 }) {
   const { filas, totales, egresos, sinMoneda } = resumenMovimientosEvento(movimientos);
   const enPesos = { ingreso: CERO, egreso: CERO, sinTc: 0 };
@@ -50,6 +53,7 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
         <h2 id="titulo-movimientos" className="text-xl font-semibold tracking-tight text-neutral-950">Resumen de movimientos</h2>
         <p className="mt-1 text-sm text-neutral-500">{fuentesParciales ? "Movimientos visibles según tus permisos." : "Cobros a clientes, pagos a proveedores, gastos de caja chica y jornales de utileros."}</p>
       </div>
+      {sinJornales && <Alert tone="info">Los egresos y el saldo excluyen los jornales de utileros.</Alert>}
       {sinMoneda > 0 && <p className="text-sm text-amber-800">Se excluyeron {sinMoneda} {sinMoneda === 1 ? "movimiento con método de pago inválido" : "movimientos con métodos de pago inválidos"} de los totales y del saldo.</p>}
       <div className="grid gap-x-8 gap-y-3 border-y border-neutral-200 py-3 sm:grid-cols-2">
         {MONEDAS_EVENTO.map(moneda => {
@@ -67,7 +71,7 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
           );
         })}
       </div>
-      {!soloTotales && (filas.length === 0 ? <p className="py-3 text-sm text-neutral-500">Todavía no hay movimientos registrados.</p> : (
+      {!soloTotales && (filas.length === 0 ? <div className="surface"><EmptyState compact title="Todavía no hay movimientos registrados" /></div> : (
         <>
           <div className="movimientos-tabla rounded-lg border border-neutral-200 bg-white">
             <table className="w-full table-fixed border-collapse text-sm [overflow-wrap:anywhere]" aria-label="Movimientos por fecha y moneda">
