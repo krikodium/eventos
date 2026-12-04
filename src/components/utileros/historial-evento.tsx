@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Badge, EstadoEventoBadge } from "@/components/ui/estado-badge";
+import { decimalEvento, importeEvento } from "@/lib/detalle-evento";
 import { TIPO_TAREA, TAREAS_POR_DIA, estadoPago } from "@/lib/estados";
+import { fechaArgentina } from "@/lib/fechas";
+import type { Prisma } from "@prisma/client";
 
-export type HistorialItem = {
+type HistorialItem = {
   evento: {
     id: string;
     nombre: string;
@@ -14,18 +17,9 @@ export type HistorialItem = {
     estado: string;
   };
   tareas: { id: string; tipo: string; dias: number; monto: number }[];
-  anticipo: number;
-  transferencia: number;
-  efectivo: number;
-  total: number;
-  registrado: number;
+  total: Prisma.Decimal;
+  registrado: Prisma.Decimal;
 };
-
-const money = new Intl.NumberFormat("es-AR", {
-  style: "currency",
-  currency: "ARS",
-  maximumFractionDigits: 0,
-});
 
 const date = new Intl.DateTimeFormat("es-AR", {
   day: "2-digit",
@@ -39,7 +33,7 @@ function Chevron({ abierto }: { abierto: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
-      className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform duration-200 ${
+      className={`h-4 w-4 shrink-0 text-neutral-500 transition-transform duration-200 ${
         abierto ? "rotate-180" : ""
       }`}
     >
@@ -60,21 +54,18 @@ export function HistorialEvento({
   defaultOpen?: boolean;
 }) {
   const [abierto, setAbierto] = useState(defaultOpen);
-  const pago = estadoPago(item.total, item.registrado);
+  const pago = estadoPago(item.total.toNumber(), item.registrado.toNumber());
+  const pendiente = item.total.sub(item.registrado);
   const cantidad = item.tareas.length;
 
   return (
     <div className="border-b border-neutral-100 last:border-0">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={() => setAbierto((v) => !v)}
         aria-expanded={abierto}
-        className="flex w-full items-center gap-4 px-4 py-3.5 text-left transition hover:bg-neutral-50 sm:px-5"
+        className="w-full justify-start gap-3 py-3 text-left sm:px-5"
       >
-        <span className="w-[86px] shrink-0 text-xs font-medium uppercase tracking-wide text-neutral-500">
-          {date.format(new Date(item.evento.fecha))}
-        </span>
-
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-neutral-950">
             {item.evento.nombre}
@@ -82,6 +73,9 @@ export function HistorialEvento({
           <span className="mt-0.5 block truncate text-xs text-neutral-500">
             {item.evento.cliente}
             {cantidad > 0 && ` · ${cantidad} ${cantidad === 1 ? "tarea" : "tareas"}`}
+          </span>
+          <span className="block text-xs font-normal text-neutral-500">
+            {date.format(new Date(`${fechaArgentina(new Date(item.evento.fecha))}T12:00:00`))}
           </span>
         </span>
 
@@ -91,20 +85,20 @@ export function HistorialEvento({
 
         <span className="shrink-0 text-right">
           <span className="block text-sm font-semibold tabular-nums text-neutral-950">
-            {money.format(item.total)}
+            {importeEvento(item.total, "ARS")}
           </span>
           {pago.pendiente > 0 && (
             <span className="mt-0.5 block text-[11px] font-medium tabular-nums text-amber-700">
-              resta {money.format(pago.pendiente)}
+              resta {importeEvento(pendiente, "ARS")}
             </span>
           )}
         </span>
 
         <Chevron abierto={abierto} />
-      </button>
+      </Button>
 
       {abierto && (
-        <div className="animate-[page-enter_200ms_ease-out] px-4 pb-5 pl-4 sm:px-5 sm:pl-[106px]">
+        <div className="px-4 pb-5 sm:px-5">
           <div className="mb-4 flex flex-wrap items-center gap-2 sm:hidden">
             <EstadoEventoBadge estado={item.evento.estado} />
           </div>
@@ -116,13 +110,13 @@ export function HistorialEvento({
                   <dt className="text-sm text-neutral-700">
                     {TIPO_TAREA[tarea.tipo] ?? tarea.tipo}
                     {TAREAS_POR_DIA.has(tarea.tipo) && (
-                      <span className="ml-2 text-xs text-neutral-400">
+                      <span className="ml-2 text-xs text-neutral-500">
                         {tarea.dias} {tarea.dias === 1 ? "día" : "días"}
                       </span>
                     )}
                   </dt>
                   <dd className="text-sm font-medium tabular-nums text-neutral-900">
-                    {money.format(tarea.monto)}
+                    {importeEvento(decimalEvento(tarea.monto), "ARS")}
                   </dd>
                 </div>
               ))}
@@ -138,19 +132,14 @@ export function HistorialEvento({
               <span className="text-neutral-500">
                 Registrado{" "}
                 <strong className="font-semibold tabular-nums text-neutral-900">
-                  {money.format(item.registrado)}
+                  {importeEvento(item.registrado, "ARS")}
                 </strong>
               </span>
-              <Badge tono={pago.tono} dot>
+              <Badge tono={pago.tono}>
                 {pago.label}
               </Badge>
             </div>
-            <Link
-              href={`/eventos/${item.evento.id}`}
-              className="text-xs font-semibold text-accent-600 transition hover:text-accent-900"
-            >
-              Abrir evento →
-            </Link>
+            <Button href={`/eventos/${item.evento.id}`} variant="ghost">Abrir evento</Button>
           </div>
         </div>
       )}

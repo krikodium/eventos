@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Segmented } from "@/components/ui/segmented";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { SectionHeading } from "@/components/layout/section-heading";
+import { ActionMenu } from "@/components/ui/action-menu";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-
-/**
- * Directorio de proveedores y rubros: alta, edición en línea, baja segura.
- * Los datos vienen del servidor; después de cada cambio se refresca la página.
- */
+import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field } from "@/components/ui/field";
+import { Segmented } from "@/components/ui/segmented";
 
 type Proveedor = {
   id: string;
@@ -19,382 +20,265 @@ type Proveedor = {
   contacto: string | null;
   cuit: string | null;
   razonSocial: string | null;
-  /** Pagos + cotizaciones: con alguno, no se puede eliminar. */
   movimientos: number;
 };
 type Rubro = { id: string; nombre: string; proveedores: number; pagos: number };
-
 type FormProveedor = { nombre: string; rubroId: string; contacto: string; cuit: string; razonSocial: string };
 
-const vacio = (rubroId = ""): FormProveedor => ({ nombre: "", rubroId, contacto: "", cuit: "", razonSocial: "" });
-
-function normalizar(v: string | null | undefined) {
-  return v?.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim() ?? "";
+function normalizar(valor: string | null) {
+  return valor?.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim() ?? "";
 }
 
-async function enviar(url: string, method: string, body?: unknown) {
-  const res = await fetch(url, {
+async function enviar(url: string, method: string, body?: object) {
+  const respuesta = await fetch(url, {
     method,
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? "No se pudo completar la operación");
-  return data;
+  const data = await respuesta.json().catch(() => ({}));
+  if (!respuesta.ok) throw new Error(data.error ?? "No se pudo completar la operación.");
 }
 
-export function ProveedoresManager({ proveedores, rubros }: { proveedores: Proveedor[]; rubros: Rubro[] }) {
+export function ProveedoresManager({
+  proveedores,
+  rubros,
+  puedeEditar,
+}: {
+  proveedores: Proveedor[];
+  rubros: Rubro[];
+  puedeEditar: boolean;
+}) {
   const router = useRouter();
+  const [refrescando, actualizar] = useTransition();
   const [confirmar, dialogo] = useConfirm();
   const [vista, setVista] = useState<"proveedores" | "rubros">("proveedores");
-  const [q, setQ] = useState("");
-  const [nuevo, setNuevo] = useState<FormProveedor>(() => vacio(rubros[0]?.id));
-  const [editandoId, setEditandoId] = useState<string | null>(null);
-  const [edicion, setEdicion] = useState<FormProveedor>(vacio());
-  const [nuevoRubro, setNuevoRubro] = useState("");
-  const [rubroEditando, setRubroEditando] = useState<{ id: string; nombre: string } | null>(null);
-  const [ocupado, setOcupado] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [proveedorForm, setProveedorForm] = useState<{ original?: Proveedor; datos: FormProveedor } | null>(null);
+  const [rubroForm, setRubroForm] = useState<{ id?: string; nombre: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
 
   const filtrados = useMemo(() => {
-    const nq = normalizar(q);
-    if (!nq) return proveedores;
+    const consulta = normalizar(busqueda);
+    if (!consulta) return proveedores;
     return proveedores.filter((p) =>
-      [p.nombre, p.rubroNombre, p.contacto, p.cuit, p.razonSocial].some((v) => normalizar(v).includes(nq))
+      [p.nombre, p.rubroNombre, p.contacto, p.cuit, p.razonSocial].some((valor) => normalizar(valor).includes(consulta))
     );
-  }, [proveedores, q]);
+  }, [proveedores, busqueda]);
 
-  async function correr(clave: string, accion: () => Promise<void>) {
-    setOcupado(clave);
+  async function ejecutar(accion: () => Promise<void>) {
+    if (!puedeEditar) return;
+    setOcupado(true);
     setError("");
     try {
       await accion();
-      router.refresh();
+      actualizar(() => router.refresh());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo completar la operación");
+      setError(err instanceof Error ? err.message : "No se pudo completar la operación.");
     } finally {
-      setOcupado(null);
+      setOcupado(false);
     }
   }
 
-  const crearProveedor = (e: React.FormEvent) => {
-    e.preventDefault();
-    void correr("nuevo", async () => {
-      await enviar("/api/proveedores", "POST", nuevo);
-      setNuevo(vacio(nuevo.rubroId));
+  function abrirProveedor(proveedor?: Proveedor) {
+    setError("");
+    setProveedorForm({
+      original: proveedor,
+      datos: {
+        nombre: proveedor?.nombre ?? "",
+        rubroId: proveedor?.rubroId ?? rubros[0]?.id ?? "",
+        contacto: proveedor?.contacto ?? "",
+        cuit: proveedor?.cuit ?? "",
+        razonSocial: proveedor?.razonSocial ?? "",
+      },
     });
-  };
+  }
 
-  const guardarEdicion = (id: string) =>
-    correr(id, async () => {
-      await enviar(`/api/proveedores/${id}`, "PATCH", edicion);
-      setEditandoId(null);
+  async function guardarProveedor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!proveedorForm) return;
+    const { original, datos } = proveedorForm;
+    await ejecutar(async () => {
+      await enviar(original ? `/api/proveedores/${original.id}` : "/api/proveedores", original ? "PATCH" : "POST", datos);
+      setProveedorForm(null);
     });
+  }
 
-  async function eliminarProveedor(p: Proveedor) {
-    const si = await confirmar({
-      titulo: `¿Eliminar a ${p.nombre}?`,
+  async function guardarRubro(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!rubroForm) return;
+    const { id, nombre } = rubroForm;
+    await ejecutar(async () => {
+      await enviar(id ? `/api/rubros/${id}` : "/api/rubros", id ? "PATCH" : "POST", { nombre });
+      setRubroForm(null);
+    });
+  }
+
+  async function eliminarProveedor(proveedor: Proveedor) {
+    if (await confirmar({
+      titulo: `¿Eliminar a ${proveedor.nombre}?`,
       detalle: "Si aparece en presupuestos, esas líneas quedan sin proveedor asignado.",
       confirmar: "Eliminar",
       peligro: true,
-    });
-    if (si) await correr(p.id, () => enviar(`/api/proveedores/${p.id}`, "DELETE"));
+    })) await ejecutar(() => enviar(`/api/proveedores/${proveedor.id}`, "DELETE"));
   }
 
-  const crearRubro = (e: React.FormEvent) => {
-    e.preventDefault();
-    void correr("rubro-nuevo", async () => {
-      await enviar("/api/rubros", "POST", { nombre: nuevoRubro });
-      setNuevoRubro("");
-    });
-  };
-
-  async function eliminarRubro(r: Rubro) {
-    const si = await confirmar({ titulo: `¿Eliminar el rubro ${r.nombre}?`, confirmar: "Eliminar", peligro: true });
-    if (si) await correr(r.id, () => enviar(`/api/rubros/${r.id}`, "DELETE"));
+  async function eliminarRubro(rubro: Rubro) {
+    if (await confirmar({
+      titulo: `¿Eliminar el rubro ${rubro.nombre}?`,
+      confirmar: "Eliminar",
+      peligro: true,
+    })) await ejecutar(() => enviar(`/api/rubros/${rubro.id}`, "DELETE"));
   }
+
+  const bloqueado = ocupado || refrescando;
 
   return (
     <div className="space-y-5">
       {dialogo}
       <Segmented
-        ariaLabel="Sección"
+        ariaLabel="Catálogo"
         value={vista}
-        onChange={(v) => {
-          setVista(v);
-          setError("");
-        }}
+        onChange={(valor) => { setVista(valor); setError(""); }}
         options={[
           { value: "proveedores", label: `Proveedores (${proveedores.length})` },
           { value: "rubros", label: `Rubros (${rubros.length})` },
         ]}
       />
-
-      {error && <p role="alert" className="form-error">{error}</p>}
+      {error && !proveedorForm && !rubroForm && <Alert tone="danger">{error}</Alert>}
 
       {vista === "proveedores" ? (
-        <>
-          <form onSubmit={crearProveedor} className="registro" aria-labelledby="prov-nuevo">
-            <header className="registro-header">
-              <h2 id="prov-nuevo">Nuevo proveedor</h2>
-            </header>
-            <div className="registro-body">
-              <div className="registro-row">
-                <CampoTexto id="np-nombre" label="Nombre" grow value={nuevo.nombre} onChange={(v) => setNuevo({ ...nuevo, nombre: v })} placeholder="Ej. Florería del Sur" />
-                <div className="field">
-                  <label htmlFor="np-rubro" className="field-label">Rubro</label>
-                  <select id="np-rubro" value={nuevo.rubroId} onChange={(e) => setNuevo({ ...nuevo, rubroId: e.target.value })}>
-                    {rubros.length === 0 && <option value="">Primero creá un rubro</option>}
-                    {rubros.map((r) => (
-                      <option key={r.id} value={r.id}>{r.nombre}</option>
-                    ))}
-                  </select>
-                </div>
-                <CampoTexto id="np-contacto" label="Contacto" value={nuevo.contacto} onChange={(v) => setNuevo({ ...nuevo, contacto: v })} placeholder="Teléfono o email" />
-                <CampoTexto id="np-cuit" label="CUIT" narrow value={nuevo.cuit} onChange={(v) => setNuevo({ ...nuevo, cuit: v })} placeholder="30-12345678-9" />
-                <CampoTexto id="np-razon" label="Razón social" value={nuevo.razonSocial} onChange={(v) => setNuevo({ ...nuevo, razonSocial: v })} placeholder="Opcional" />
-              </div>
-            </div>
-            <footer className="registro-footer">
-              <span className="text-[12px] text-neutral-400">CUIT y razón social son opcionales.</span>
-              <button type="submit" className="btn btn-primary h-10" disabled={ocupado === "nuevo" || !nuevo.nombre.trim() || !nuevo.rubroId}>
-                {ocupado === "nuevo" && <LoadingSpinner className="h-4 w-4 text-white" />}
-                Agregar proveedor
-              </button>
-            </footer>
-          </form>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <input
-              type="search"
-              aria-label="Buscar proveedores"
-              placeholder="Buscar por nombre, rubro, contacto o CUIT"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="max-w-md"
-            />
-            <p className="text-[12px] text-neutral-500" aria-live="polite">
-              {q ? `${filtrados.length} de ${proveedores.length}` : `${proveedores.length} proveedores`}
-            </p>
-          </div>
-
-          {filtrados.length === 0 ? (
-            <p className="empty rounded-2xl border border-dashed border-neutral-300 bg-white">
-              {proveedores.length === 0 ? "Todavía no hay proveedores. Cargá el primero arriba." : "Ningún proveedor coincide con la búsqueda."}
-            </p>
-          ) : (
-            <div className="table-wrap bg-white">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Proveedor</th>
-                    <th>Rubro</th>
-                    <th>Contacto</th>
-                    <th>CUIT</th>
-                    <th className="text-right">Movimientos</th>
-                    <th className="w-40" />
-                  </tr>
-                </thead>
+        <section className="space-y-3">
+          <SectionHeading title="Proveedores" actions={puedeEditar && (
+            rubros.length ? (
+              <Button onClick={() => abrirProveedor()} disabled={bloqueado}>Nuevo proveedor</Button>
+            ) : (
+              <Button variant="secondary" onClick={() => setVista("rubros")}>Configurar rubros</Button>
+            )
+          )} />
+          <input type="search" aria-label="Buscar proveedores" placeholder="Buscar por nombre, rubro, contacto o CUIT" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="max-w-md" />
+          <div className="table-wrap">
+            {filtrados.length === 0 ? (
+              <EmptyState compact title={proveedores.length ? "Sin coincidencias" : "Todavía no hay proveedores"} description={proveedores.length ? "Probá con otra búsqueda." : undefined} />
+            ) : (
+              <table className="table table-stack">
+                <thead><tr><th>Proveedor</th><th>Rubro</th><th>Contacto</th><th>CUIT</th>{puedeEditar && <><th className="num">Movimientos</th><th><span className="sr-only">Acciones</span></th></>}</tr></thead>
                 <tbody>
-                  {filtrados.map((p) =>
-                    editandoId === p.id ? (
-                      <tr key={p.id} className="bg-accent-50/40">
-                        <td>
-                          <input aria-label="Nombre" value={edicion.nombre} onChange={(e) => setEdicion({ ...edicion, nombre: e.target.value })} />
-                          <input aria-label="Razón social" placeholder="Razón social" className="mt-1.5" value={edicion.razonSocial} onChange={(e) => setEdicion({ ...edicion, razonSocial: e.target.value })} />
-                        </td>
-                        <td>
-                          <select aria-label="Rubro" value={edicion.rubroId} onChange={(e) => setEdicion({ ...edicion, rubroId: e.target.value })}>
-                            {rubros.map((r) => (
-                              <option key={r.id} value={r.id}>{r.nombre}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td>
-                          <input aria-label="Contacto" value={edicion.contacto} onChange={(e) => setEdicion({ ...edicion, contacto: e.target.value })} />
-                        </td>
-                        <td>
-                          <input aria-label="CUIT" value={edicion.cuit} onChange={(e) => setEdicion({ ...edicion, cuit: e.target.value })} />
-                        </td>
-                        <td className="text-right tabular-nums">{p.movimientos}</td>
-                        <td>
-                          <div className="flex justify-end gap-1.5">
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditandoId(null)}>
-                              Cancelar
-                            </button>
-                            <button type="button" className="btn btn-primary btn-sm" disabled={ocupado === p.id} onClick={() => guardarEdicion(p.id)}>
-                              Guardar
-                            </button>
-                          </div>
-                          {edicion.rubroId !== p.rubroId && p.movimientos > 0 && (
-                            <p className="mt-1.5 text-right text-[11px] text-amber-700">Los pagos ya cargados mantienen su rubro.</p>
-                          )}
-                        </td>
-                      </tr>
-                    ) : (
-                      <tr key={p.id}>
-                        <td>
-                          <p className="font-medium text-neutral-900">{p.nombre}</p>
-                          {p.razonSocial && <p className="text-xs text-neutral-500">{p.razonSocial}</p>}
-                        </td>
-                        <td>{p.rubroNombre}</td>
-                        <td>{p.contacto ?? "—"}</td>
-                        <td className="whitespace-nowrap tabular-nums">{p.cuit ?? "—"}</td>
-                        <td className="text-right tabular-nums">{p.movimientos}</td>
-                        <td>
-                          <div className="flex justify-end gap-1">
-                            <button
-                              type="button"
-                              className="rounded-md px-2.5 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
-                              onClick={() => {
-                                setEditandoId(p.id);
-                                setEdicion({
-                                  nombre: p.nombre,
-                                  rubroId: p.rubroId,
-                                  contacto: p.contacto ?? "",
-                                  cuit: p.cuit ?? "",
-                                  razonSocial: p.razonSocial ?? "",
-                                });
-                              }}
-                            >
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              disabled={p.movimientos > 0 || ocupado === p.id}
-                              title={p.movimientos > 0 ? "Tiene pagos o cotizaciones: no se puede eliminar" : undefined}
-                              className="rounded-md px-2.5 py-1.5 text-[13px] font-medium text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-                              onClick={() => eliminarProveedor(p)}
-                            >
-                              Eliminar
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          <form onSubmit={crearRubro} className="flex flex-wrap items-end gap-3">
-            <CampoTexto id="nr-nombre" label="Nuevo rubro" value={nuevoRubro} onChange={setNuevoRubro} placeholder="Ej. Flores y follaje" />
-            <button type="submit" className="btn btn-primary h-[42px]" disabled={!nuevoRubro.trim() || ocupado === "rubro-nuevo"}>
-              Agregar rubro
-            </button>
-          </form>
-          {rubros.length === 0 ? (
-            <p className="empty rounded-2xl border border-dashed border-neutral-300 bg-white">Todavía no hay rubros.</p>
-          ) : (
-            <div className="table-wrap bg-white">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Rubro</th>
-                    <th className="text-right">Proveedores</th>
-                    <th className="text-right">Pagos</th>
-                    <th className="w-40" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rubros.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        {rubroEditando?.id === r.id ? (
-                          <input
-                            aria-label="Nombre del rubro"
-                            autoFocus
-                            value={rubroEditando.nombre}
-                            onChange={(e) => setRubroEditando({ id: r.id, nombre: e.target.value })}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                void correr(r.id, async () => {
-                                  await enviar(`/api/rubros/${r.id}`, "PATCH", { nombre: rubroEditando.nombre });
-                                  setRubroEditando(null);
-                                });
-                              }
-                              if (e.key === "Escape") setRubroEditando(null);
-                            }}
-                          />
-                        ) : (
-                          <span className="font-medium text-neutral-900">{r.nombre}</span>
-                        )}
+                  {filtrados.map((p) => (
+                    <tr key={p.id}>
+                      <td data-primary className="wrap-anywhere">
+                        <p className="font-medium text-neutral-900">{p.nombre}</p>
+                        {p.razonSocial && <p className="text-xs text-neutral-500">{p.razonSocial}</p>}
                       </td>
-                      <td className="text-right tabular-nums">{r.proveedores}</td>
-                      <td className="text-right tabular-nums">{r.pagos}</td>
-                      <td>
-                        <div className="flex justify-end gap-1">
-                          {rubroEditando?.id === r.id ? (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={ocupado === r.id}
-                              onClick={() =>
-                                correr(r.id, async () => {
-                                  await enviar(`/api/rubros/${r.id}`, "PATCH", { nombre: rubroEditando.nombre });
-                                  setRubroEditando(null);
-                                })
-                              }
-                            >
-                              Guardar
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="rounded-md px-2.5 py-1.5 text-[13px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
-                              onClick={() => setRubroEditando({ id: r.id, nombre: r.nombre })}
-                            >
-                              Renombrar
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={r.proveedores > 0 || r.pagos > 0 || ocupado === r.id}
-                            title={r.proveedores > 0 || r.pagos > 0 ? "Tiene proveedores o pagos: no se puede eliminar" : undefined}
-                            className="rounded-md px-2.5 py-1.5 text-[13px] font-medium text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-                            onClick={() => eliminarRubro(r)}
-                          >
-                            Eliminar
-                          </button>
-                        </div>
-                      </td>
+                      <td data-label="Rubro" className="wrap-anywhere">{p.rubroNombre}</td>
+                      <td data-label="Contacto" className="wrap-anywhere">{p.contacto ?? "—"}</td>
+                      <td data-label="CUIT">{p.cuit ?? "—"}</td>
+                      {puedeEditar && <>
+                        <td data-label="Movimientos" className="num">{p.movimientos}</td>
+                        <td className="text-right">
+                          <ActionMenu label={`Acciones de ${p.nombre}`} triggerClassName="icon-btn icon-btn-md" items={[
+                            { label: "Editar", onSelect: () => abrirProveedor(p), disabled: bloqueado },
+                            {
+                              label: p.movimientos > 0 ? "Eliminar (tiene movimientos)" : "Eliminar",
+                              onSelect: () => eliminarProveedor(p), danger: true, disabled: bloqueado || p.movimientos > 0,
+                            },
+                          ]} />
+                        </td>
+                      </>}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
-        </>
+            )}
+          </div>
+        </section>
+      ) : (
+        <section className="space-y-3">
+          <SectionHeading title="Rubros" actions={puedeEditar && (
+            <Button disabled={bloqueado} onClick={() => setRubroForm({ nombre: "" })}>Nuevo rubro</Button>
+          )} />
+          <div className="table-wrap">
+            {rubros.length === 0 ? (
+              <EmptyState compact title="Todavía no hay rubros" />
+            ) : (
+              <table className="table table-stack">
+                <thead><tr><th>Rubro</th><th className="num">Proveedores</th>{puedeEditar && <><th className="num">Pagos</th><th><span className="sr-only">Acciones</span></th></>}</tr></thead>
+                <tbody>
+                  {rubros.map((rubro) => {
+                    const enUso = rubro.proveedores > 0 || rubro.pagos > 0;
+                    return (
+                      <tr key={rubro.id}>
+                        <td data-primary className="wrap-anywhere font-medium">{rubro.nombre}</td>
+                        <td data-label="Proveedores" className="num">{rubro.proveedores}</td>
+                        {puedeEditar && <>
+                          <td data-label="Pagos" className="num">{rubro.pagos}</td>
+                          <td className="text-right">
+                            <ActionMenu label={`Acciones de ${rubro.nombre}`} triggerClassName="icon-btn icon-btn-md" items={[
+                              { label: "Renombrar", onSelect: () => { setError(""); setRubroForm(rubro); }, disabled: bloqueado },
+                              { label: enUso ? "Eliminar (rubro en uso)" : "Eliminar", onSelect: () => eliminarRubro(rubro), danger: true, disabled: bloqueado || enUso },
+                            ]} />
+                          </td>
+                        </>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
       )}
-    </div>
-  );
-}
 
-function CampoTexto({
-  id,
-  label,
-  value,
-  onChange,
-  placeholder,
-  grow,
-  narrow,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  grow?: boolean;
-  narrow?: boolean;
-}) {
-  return (
-    <div className={`field ${grow ? "field-grow" : ""} ${narrow ? "field-narrow" : ""}`}>
-      <label htmlFor={id} className="field-label">{label}</label>
-      <input id={id} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <Dialog open={puedeEditar && proveedorForm !== null} title={proveedorForm?.original ? "Editar proveedor" : "Nuevo proveedor"}
+        onClose={() => { setProveedorForm(null); setError(""); }} dismissible={!ocupado}
+        footer={<>
+          <Button variant="secondary" disabled={ocupado} onClick={() => { setProveedorForm(null); setError(""); }}>Cancelar</Button>
+          <Button type="submit" form="proveedor-form" loading={ocupado} disabled={!proveedorForm?.datos.nombre.trim() || !proveedorForm?.datos.rubroId}>Guardar proveedor</Button>
+        </>}
+      >
+        {proveedorForm && (
+          <form id="proveedor-form" onSubmit={guardarProveedor} className="space-y-4">
+            {error && <Alert tone="danger">{error}</Alert>}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                ["nombre", "Nombre"],
+                ["razonSocial", "Razón social"],
+                ["contacto", "Contacto"],
+                ["cuit", "CUIT"],
+              ] as const).map(([campo, label]) => (
+                <Field key={campo} label={label} required={campo === "nombre"}>
+                  <input required={campo === "nombre"} value={proveedorForm.datos[campo]} onChange={(e) => setProveedorForm({ ...proveedorForm, datos: { ...proveedorForm.datos, [campo]: e.target.value } })} />
+                </Field>
+              ))}
+              <Field label="Rubro" required>
+                <select required value={proveedorForm.datos.rubroId} onChange={(e) => setProveedorForm({ ...proveedorForm, datos: { ...proveedorForm.datos, rubroId: e.target.value } })}>
+                  {rubros.map((rubro) => <option key={rubro.id} value={rubro.id}>{rubro.nombre}</option>)}
+                </select>
+              </Field>
+            </div>
+            {proveedorForm.original && proveedorForm.original.movimientos > 0 && proveedorForm.original.rubroId !== proveedorForm.datos.rubroId && (
+              <Alert tone="warning">Los pagos ya cargados mantienen su rubro.</Alert>
+            )}
+          </form>
+        )}
+      </Dialog>
+
+      <Dialog open={puedeEditar && rubroForm !== null} title={rubroForm?.id ? "Renombrar rubro" : "Nuevo rubro"}
+        onClose={() => { setRubroForm(null); setError(""); }} dismissible={!ocupado}
+        footer={<>
+          <Button variant="secondary" disabled={ocupado} onClick={() => { setRubroForm(null); setError(""); }}>Cancelar</Button>
+          <Button type="submit" form="rubro-form" loading={ocupado} disabled={!rubroForm?.nombre.trim()}>Guardar rubro</Button>
+        </>}
+      >
+        {rubroForm && (
+          <form id="rubro-form" onSubmit={guardarRubro} className="space-y-4">
+            {error && <Alert tone="danger">{error}</Alert>}
+            <Field label="Nombre" required>
+              <input required value={rubroForm.nombre} onChange={(e) => setRubroForm({ ...rubroForm, nombre: e.target.value })} />
+            </Field>
+          </form>
+        )}
+      </Dialog>
     </div>
   );
 }

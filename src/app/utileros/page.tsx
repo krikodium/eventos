@@ -1,12 +1,59 @@
-import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Navbar } from "@/components/layout/navbar";
+import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/layout/page-header";
-import {
-  UtilerosWorkspace,
-  type UtileroHistorial,
-} from "@/components/utileros/utileros-workspace";
+import { UtilerosWorkspace, type UtileroHistorial } from "@/components/utileros/utileros-workspace";
+import { auth } from "@/lib/auth";
+import { puedeVerSeccion } from "@/lib/permisos";
 import { prisma } from "@/lib/prisma";
+
+const catalogo = {
+  id: true,
+  nombre: true,
+  tarifaPorDia: true,
+  tarifaArmado: true,
+  tarifaGuardia: true,
+  tarifaDesarmeEvento: true,
+  tarifaDesarmeDepo: true,
+} as const;
+
+const datosEvento = { id: true, nombre: true, cliente: true, fecha: true, estado: true } as const;
+
+async function listarUtileros(puedeEditar: boolean): Promise<UtileroHistorial[]> {
+  if (!puedeEditar) {
+    const utileros = await prisma.utilero.findMany({ orderBy: { nombre: "asc" }, select: catalogo });
+    return utileros.map((utilero) => ({ ...utilero, tareas: [], asignaciones: [] }));
+  }
+  const utileros = await prisma.utilero.findMany({
+    orderBy: { nombre: "asc" },
+    select: {
+      ...catalogo,
+      diasTrabajados: {
+        orderBy: { createdAt: "desc" },
+        select: { id: true, tipo: true, dias: true, monto: true, evento: { select: datosEvento } },
+      },
+      enEventos: {
+        select: {
+          eventoId: true,
+          anticipo: true,
+          montoTransferencia: true,
+          montoEfectivo: true,
+          evento: { select: datosEvento },
+        },
+      },
+    },
+  });
+  return utileros.map(({ diasTrabajados, enEventos, ...utilero }) => ({
+    ...utilero,
+    tareas: diasTrabajados.map((tarea) => ({
+      ...tarea,
+      evento: { ...tarea.evento, fecha: tarea.evento.fecha.toISOString() },
+    })),
+    asignaciones: enEventos.map((asignacion) => ({
+      ...asignacion,
+      evento: { ...asignacion.evento, fecha: asignacion.evento.fecha.toISOString() },
+    })),
+  }));
+}
 
 export default async function UtilerosPage({
   searchParams,
@@ -14,97 +61,19 @@ export default async function UtilerosPage({
   searchParams: Promise<{ utilero?: string }>;
 }) {
   const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") redirect("/");
-
-  const [{ utilero: utileroSeleccionado }, utileros] = await Promise.all([
-    searchParams,
-    prisma.utilero.findMany({
-      orderBy: { nombre: "asc" },
-      include: {
-        diasTrabajados: {
-          orderBy: { createdAt: "desc" },
-          include: {
-            evento: {
-              select: {
-                id: true,
-                nombre: true,
-                cliente: true,
-                fecha: true,
-                fechaFin: true,
-                estado: true,
-                tipo: true,
-              },
-            },
-          },
-        },
-        enEventos: {
-          include: {
-            evento: {
-              select: {
-                id: true,
-                nombre: true,
-                cliente: true,
-                fecha: true,
-                fechaFin: true,
-                estado: true,
-                tipo: true,
-              },
-            },
-          },
-        },
-      },
-    }),
-  ]);
-
-  const data: UtileroHistorial[] = utileros.map((utilero) => ({
-    id: utilero.id,
-    nombre: utilero.nombre,
-    tarifaPorDia: utilero.tarifaPorDia,
-    tarifaArmado: utilero.tarifaArmado,
-    tarifaDesarmeEvento: utilero.tarifaDesarmeEvento,
-    tarifaDesarmeDepo: utilero.tarifaDesarmeDepo,
-    tarifaGuardia: utilero.tarifaGuardia,
-    tareas: utilero.diasTrabajados.map((tarea) => ({
-      id: tarea.id,
-      tipo: tarea.tipo,
-      dias: tarea.dias,
-      monto: tarea.monto,
-      createdAt: tarea.createdAt.toISOString(),
-      evento: {
-        ...tarea.evento,
-        fecha: tarea.evento.fecha.toISOString(),
-        fechaFin: tarea.evento.fechaFin?.toISOString() ?? null,
-      },
-    })),
-    asignaciones: utilero.enEventos.map((asignacion) => ({
-      id: asignacion.id,
-      eventoId: asignacion.eventoId,
-      anticipo: asignacion.anticipo,
-      montoTransferencia: asignacion.montoTransferencia,
-      montoEfectivo: asignacion.montoEfectivo,
-      evento: {
-        ...asignacion.evento,
-        fecha: asignacion.evento.fecha.toISOString(),
-        fechaFin: asignacion.evento.fechaFin?.toISOString() ?? null,
-      },
-    })),
-  }));
+  if (!session?.user || !puedeVerSeccion(session.user, "utileros")) redirect("/");
+  const puedeEditar = session.user.role === "ADMIN";
+  const [{ utilero: utileroSeleccionado }, utileros] = await Promise.all([searchParams, listarUtileros(puedeEditar)]);
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <Navbar />
-      <main className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <PageHeader
-          eyebrow="Equipo operativo"
-          title="Utileros"
-          description="Consultá cada persona, sus tarifas vigentes, cotizaciones e historial completo de eventos y tareas."
-          status={`${data.length} ${data.length === 1 ? "utilero" : "utileros"}`}
-        />
-        <UtilerosWorkspace
-          initialUtileros={data}
-          initialSelectedId={utileroSeleccionado}
-        />
-      </main>
-    </div>
+    <AppShell>
+      <PageHeader
+        eyebrow="Equipo operativo"
+        title="Utileros"
+        description={puedeEditar ? "Consultá las tarifas, cotizaciones y el historial de eventos y tareas." : "Consultá el catálogo y las tarifas vigentes."}
+        status={`${utileros.length} ${utileros.length === 1 ? "utilero" : "utileros"}`}
+      />
+      <UtilerosWorkspace puedeEditar={puedeEditar} initialUtileros={utileros} initialSelectedId={utileroSeleccionado} />
+    </AppShell>
   );
 }
