@@ -307,7 +307,57 @@ nav[aria-label="Secciones del evento"] {
     @apply px-4 py-3 align-middle text-neutral-700;
   }
   .table .num {
-    @apply text-right tabular-nums;
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+  /* Guía: docs/guia-tablas.md. Todo lo de abajo es aditivo. */
+  .table-compact th {
+    @apply px-3 py-2;
+  }
+  .table-compact td {
+    @apply px-3 py-2;
+  }
+  /* Total: en <tfoot>, separado del detalle por peso y un borde más marcado. */
+  .table tfoot td,
+  .table tfoot th {
+    @apply border-t border-neutral-300 bg-neutral-50 px-4 py-3 font-semibold text-neutral-950;
+  }
+  .table-compact tfoot td,
+  .table-compact tfoot th {
+    @apply px-3 py-2;
+  }
+  /* Fila de grupo: agrupa por cercanía, sin bordes nuevos. */
+  .table tr.table-group th,
+  .table tr.table-group td {
+    @apply bg-white pt-4 pb-1 text-xs font-medium text-neutral-500;
+  }
+  .table tr.table-group:hover {
+    @apply bg-transparent;
+  }
+  /* Celda de dos líneas: dato principal + secundario, en lugar de otra columna. */
+  .table .cell-main {
+    @apply font-medium text-neutral-900;
+  }
+  .table .cell-sub {
+    @apply mt-0.5 block text-xs font-normal text-neutral-500;
+  }
+  /* Ceros, vacíos y "—": presentes pero sin peso. */
+  .table .cell-muted {
+    @apply text-neutral-400;
+  }
+  .table .cell-neg {
+    @apply text-rose-700;
+  }
+  .table .cell-truncate {
+    @apply block max-w-[28ch] truncate;
+  }
+  /* Encabezado pegajoso para tablas largas: el scroll queda dentro del wrap. */
+  .table-wrap.is-scroll {
+    @apply overflow-auto;
+    max-height: min(70vh, 720px);
+  }
+  .table-wrap.is-scroll thead th {
+    @apply sticky top-0 z-10 bg-neutral-50;
+    box-shadow: inset 0 -1px 0 var(--color-neutral-200);
   }
 
   /* --- Badges --- */
