@@ -6,7 +6,7 @@ import { useSession, signOut } from "next-auth/react";
 import { LogoMark } from "@/components/ui/logo";
 import { IconButton } from "@/components/ui/button";
 import { ActionMenu } from "@/components/ui/action-menu";
-import { puedeVerFinanzas } from "@/lib/acceso-finanzas";
+import { seccionesVisibles } from "@/lib/permisos";
 
 /**
  * Navegación principal.
@@ -46,7 +46,7 @@ function SidebarLink({ item, pathname }: { item: NavItem; pathname: string }) {
       aria-current={active ? "page" : undefined}
       className={`group flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${active ? "bg-surface-active text-accent-700" : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"}`}
     >
-      <span className={active ? "text-accent-600" : "text-neutral-400 transition-colors group-hover:text-neutral-600"}><NavIcon name={item.icon} /></span>
+      <span className={active ? "text-accent-600" : "text-neutral-500 transition-colors group-hover:text-neutral-600"}><NavIcon name={item.icon} /></span>
       <span>{item.label}</span>
     </Link>
   );
@@ -59,28 +59,25 @@ function LogoutIcon() {
 export function Navbar() {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const isAdmin = session?.user?.role === "ADMIN";
-  const permisos = session?.user?.permisos;
-  const verFinanzas = puedeVerFinanzas(session?.user);
+  const secciones = seccionesVisibles(session?.user);
   const nombre = session?.user?.name || "Usuario";
-  const rol = isAdmin ? "Administrador" : "Empleado";
+  const rol = secciones.usuarios ? "Administrador" : "Empleado";
   const initials = (session?.user?.name || session?.user?.email || "U").split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase();
   const salir = () => signOut({ callbackUrl: "/login" });
 
   const principal: NavItem[] = [
     { href: "/", label: "Inicio", icon: "inicio", exact: true },
     { href: "/eventos", label: "Eventos", icon: "eventos" },
-    ...(isAdmin || permisos?.navPresupuestos ? [{ href: "/presupuestos", label: "Presupuestos", icon: "presupuestos" as const }] : []),
-    ...(isAdmin || permisos?.cajaChicaVer ? [{ href: "/caja-chica", label: "Caja chica", icon: "caja" as const }] : []),
-    ...(verFinanzas ? [{ href: "/finanzas", label: "Finanzas", icon: "reportes" as const }] : []),
+    ...(secciones.presupuestos ? [{ href: "/presupuestos", label: "Presupuestos", icon: "presupuestos" as const }] : []),
+    ...(secciones.cajaChica ? [{ href: "/caja-chica", label: "Caja chica", icon: "caja" as const }] : []),
+    ...(secciones.finanzas ? [{ href: "/finanzas", label: "Finanzas", icon: "reportes" as const }] : []),
+    ...(secciones.reportes ? [{ href: "/reportes", label: "Reportes", icon: "reportes" as const }] : []),
   ];
-  const administracion: NavItem[] = isAdmin
-    ? [
-        { href: "/proveedores", label: "Proveedores", icon: "proveedores" },
-        { href: "/utileros", label: "Utileros", icon: "utileros" },
-        { href: "/usuarios", label: "Usuarios", icon: "usuarios" },
-      ]
-    : [];
+  const administracion: NavItem[] = [
+    ...(secciones.proveedores ? [{ href: "/proveedores", label: "Proveedores", icon: "proveedores" as const }] : []),
+    ...(secciones.utileros ? [{ href: "/utileros", label: "Utileros", icon: "utileros" as const }] : []),
+    ...(secciones.usuarios ? [{ href: "/usuarios", label: "Usuarios", icon: "usuarios" as const }] : []),
+  ];
   const adminActivo = administracion.some((item) => isActive(pathname, item));
 
   return (
@@ -109,7 +106,7 @@ export function Navbar() {
           <div className="flex items-center gap-3 rounded-xl bg-surface-muted p-3">
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700">{initials}</span>
             <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-semibold text-neutral-900">{nombre}</p><p className="mt-0.5 text-xs text-neutral-500">{rol}</p></div>
-            <IconButton label="Cerrar sesión" onClick={salir}><LogoutIcon /></IconButton>
+            <IconButton size="md" label="Cerrar sesión" onClick={salir}><LogoutIcon /></IconButton>
           </div>
         </div>
       </aside>

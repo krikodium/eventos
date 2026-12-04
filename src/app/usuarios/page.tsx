@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Navbar } from "@/components/layout/navbar";
+import { AppShell } from "@/components/layout/app-shell";
 import { UsuariosManager } from "@/components/usuarios/usuarios-manager";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -15,6 +15,7 @@ export default async function UsuariosPage() {
     email: string;
     name: string | null;
     role: string;
+    activo: boolean;
     eventosPermisos: Prisma.JsonValue | null;
     password: string | null;
     accesoTemporalHash: string | null;
@@ -22,7 +23,7 @@ export default async function UsuariosPage() {
   };
 
   const users = await prisma.$queryRaw<UsuarioRow[]>(Prisma.sql`
-    SELECT id, email, name, role::text AS role, "eventosPermisos", password,
+    SELECT id, email, name, role::text AS role, activo, "eventosPermisos", password,
       "accesoTemporalHash", "accesoTemporalExpiraAt"
     FROM "EventosUsuario"
     ORDER BY "createdAt" DESC
@@ -33,6 +34,7 @@ export default async function UsuariosPage() {
     email: u.email,
     name: u.name ?? "",
     role: String(u.role),
+    activo: u.activo,
     eventosPermisos: u.eventosPermisos,
     estado: (u.password
       ? "ACTIVO"
@@ -44,12 +46,9 @@ export default async function UsuariosPage() {
   }));
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <Navbar />
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        <PageHeader eyebrow="Administración" title="Usuarios y permisos" description="Gestioná accesos, roles y permisos granulares para cada integrante del equipo." status={`${usuarios.length} usuarios registrados`} />
-        <UsuariosManager usuarios={usuarios} />
-      </main>
-    </div>
+    <AppShell>
+      <PageHeader eyebrow="Administración" title="Usuarios y permisos" description="Gestioná los accesos y roles del equipo." />
+      <UsuariosManager usuarios={usuarios} />
+    </AppShell>
   );
 }

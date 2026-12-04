@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { KpiBand } from "@/components/ui/kpi-band";
+import { fechaArgentina, hoyInput } from "@/lib/fechas";
+import { equivalenteCobro } from "@/lib/detalle-evento";
 import { TIPO_INGRESO, normalizarTipoIngreso } from "@/lib/ingresos";
 import { TIPO_TAREA, estadoEvento } from "@/lib/estados";
 import { monedaDeMetodo } from "@/lib/montos-input";
@@ -78,42 +84,42 @@ const METODO: Record<string, string> = {
   EFECTIVO_USD: "Efectivo USD",
 };
 
-const num = (v: number) => v.toLocaleString("es-AR", { maximumFractionDigits: 0 });
+const num = (v: number) => v.toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
 function celda(v: number | null, tipo?: Fila["tipo"]) {
-  if (v === null) return <span className="text-neutral-300">—</span>;
+  if (v === null) return <span className="text-neutral-500">—</span>;
   if (tipo === "pct") return `${(v * 100).toFixed(1)}%`;
-  if (v === 0) return <span className="text-neutral-300">·</span>;
   return num(v);
 }
 
 const fechaCorta = (iso: string) =>
-  new Date(iso).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "UTC" });
+  new Date(`${fechaArgentina(new Date(iso))}T12:00:00`).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
 export function RendicionView() {
-  const [anio, setAnio] = useState(() => new Date().getFullYear());
-  const [data, setData] = useState<Respuesta | null>(null);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState("");
+  const [anio, setAnio] = useState(() => Number(hoyInput().slice(0, 4)));
+  const [respuesta, setRespuesta] = useState<{ anio: number; data?: Respuesta; error?: string } | null>(null);
+  const [errorExportacion, setErrorExportacion] = useState("");
   const [exportando, setExportando] = useState(false);
   const [vista, setVista] = useState<Vista>("eventos");
+  const data = respuesta?.anio === anio ? respuesta.data : undefined;
+  const cargando = respuesta?.anio !== anio;
+  const error = (respuesta?.anio === anio ? respuesta.error : undefined) || errorExportacion;
 
   // Se recalcula sola al cambiar el año: no hay botón "Generar".
   useEffect(() => {
-    let cancelado = false;
-    setCargando(true);
-    setError("");
-    fetch(`/api/reportes/rendicion?anio=${anio}`)
+    const controller = new AbortController();
+    fetch(`/api/reportes/rendicion?anio=${anio}`, { signal: controller.signal })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error ?? "No se pudo cargar la rendición");
-        if (!cancelado) setData(body);
+        if (!controller.signal.aborted) setRespuesta({ anio, data: body });
       })
-      .catch((e) => !cancelado && setError(e instanceof Error ? e.message : "Error"))
-      .finally(() => !cancelado && setCargando(false));
-    return () => {
-      cancelado = true;
-    };
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setRespuesta({ anio, error: e instanceof Error ? e.message : "No se pudo cargar la rendición." });
+        }
+      });
+    return () => controller.abort();
   }, [anio]);
 
   const filasIngresos: Fila[] = [
@@ -143,9 +149,9 @@ export function RendicionView() {
       titulo: (
         <Link href={`/eventos/${e.id}`} className="rendicion-evento" title={`${e.cliente} · ${estadoEvento(e.estado).label}`}>
           <span className="block truncate">{e.nombre}</span>
-          <span className="block text-[11px] font-normal text-neutral-400">
+          <span className="block text-xs font-normal text-neutral-500">
             {fechaCorta(e.fecha)}
-            {e.movimientosUsdSinTc > 0 && <span className="ml-1 text-amber-600">· falta TC</span>}
+            {e.movimientosUsdSinTc > 0 && <span className="ml-1 text-amber-800">· falta TC</span>}
           </span>
         </Link>
       ),
@@ -160,11 +166,11 @@ export function RendicionView() {
       titulo: (
         <span className="block">
           {MESES[m.mes - 1]}
-          <span className="block text-[11px] font-normal text-neutral-400">
+          <span className="block text-xs font-normal text-neutral-500">
             {m.eventosIncluidos + m.eventosExcluidos === 0
               ? "sin eventos"
               : `${m.eventosIncluidos} evento${m.eventosIncluidos === 1 ? "" : "s"}`}
-            {m.eventosExcluidos > 0 && <span className="ml-1 text-amber-600">· {m.eventosExcluidos} sin TC</span>}
+            {m.eventosExcluidos > 0 && <span className="ml-1 text-amber-800">· {m.eventosExcluidos} sin TC</span>}
           </span>
         </span>
       ),
@@ -174,6 +180,7 @@ export function RendicionView() {
 
   async function exportar() {
     if (!data) return;
+    setErrorExportacion("");
     setExportando(true);
     try {
       const XLSX = (await import("xlsx")).default;
@@ -181,13 +188,13 @@ export function RendicionView() {
       const nombreEvento = new Map(data.eventos.map((e) => [e.id, e.nombre]));
       const tcEvento = new Map(data.eventos.map((e) => [e.id, e.tipoCambioUsd]));
       // TC efectivo: el del movimiento o el de respaldo del evento. null = sin convertir.
-      const tcDe = (m: { eventoId: string; metodoPago: string; tipoCambio?: number | null }) =>
-        monedaDeMetodo(m.metodoPago) === "USD" ? (m.tipoCambio ?? tcEvento.get(m.eventoId) ?? null) : null;
-      const enPesos = (m: { eventoId: string; metodoPago: string; monto: number; tipoCambio?: number | null }) => {
-        if (monedaDeMetodo(m.metodoPago) === "ARS") return m.monto;
-        const tc = tcDe(m);
-        return tc ? m.monto * tc : null;
+      const tcDe = (m: { eventoId: string; metodoPago: string; tipoCambio?: number | null }) => {
+        if (monedaDeMetodo(m.metodoPago) !== "USD") return null;
+        const tc = [m.tipoCambio, tcEvento.get(m.eventoId)].find((valor) => typeof valor === "number" && Number.isFinite(valor) && valor > 0);
+        return tc ?? null;
       };
+      const enPesos = (m: { eventoId: string; metodoPago: string; monto: number; tipoCambio?: number | null }) =>
+        equivalenteCobro(m.monto, m.metodoPago, tcDe(m))?.toNumber() ?? null;
       const FMT = '"$" #,##0.00';
 
       // Matrices: "Costo de ventas" por evento (como la planilla) y resumen mensual.
@@ -298,7 +305,7 @@ export function RendicionView() {
 
       XLSX.writeFile(wb, `rendicion-eventos-${data.anio}.xlsx`);
     } catch {
-      setError("No se pudo exportar el Excel.");
+      setErrorExportacion("No se pudo exportar el Excel.");
     } finally {
       setExportando(false);
     }
@@ -309,26 +316,26 @@ export function RendicionView() {
   const t = data?.total;
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <label htmlFor="rend-anio" className="text-[13px] font-medium text-neutral-600">
             Año
           </label>
           <select
             id="rend-anio"
             value={anio}
-            onChange={(e) => setAnio(Number(e.target.value))}
-            className="w-28"
+            onChange={(e) => { setAnio(Number(e.target.value)); setErrorExportacion(""); }}
+            className="max-w-28"
           >
-            {(data?.anios ?? [anio]).map((a) => (
+            {([...new Set([anio, ...(respuesta?.data?.anios ?? [])])].sort((a, b) => b - a)).map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
           </select>
           <Segmented
-            size="sm"
+            className="max-w-full flex-wrap [&_button]:min-h-10"
             ariaLabel="Columnas de la rendición"
             value={vista}
             onChange={setVista}
@@ -337,39 +344,28 @@ export function RendicionView() {
               { value: "meses", label: "Por mes" },
             ]}
           />
-          {cargando && <LoadingSpinner className="h-4 w-4 text-neutral-400" />}
         </div>
-        <button type="button" onClick={exportar} disabled={!data || exportando} className="btn btn-secondary btn-sm">
-          {exportando ? <LoadingSpinner className="h-3.5 w-3.5" /> : null}
+        <Button variant="secondary" onClick={exportar} disabled={!data} loading={exportando}>
           Exportar Excel
-        </button>
+        </Button>
       </div>
 
-      {error && <p role="alert" className="form-error">{error}</p>}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {cargando && <p role="status" className="flex items-center gap-2 text-sm text-neutral-500"><LoadingSpinner className="h-4 w-4" /> Cargando rendición…</p>}
 
       {t && data && (
         <>
-          <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border border-neutral-200 bg-white lg:grid-cols-5 lg:divide-x lg:divide-neutral-200">
-            {[
-              ["Cobrado", `$ ${num(t.cobrado)}`, "text-neutral-950"],
-              ["Costo de ventas", `$ ${num(t.costoTotal)}`, "text-neutral-950"],
-              ["Resultado", `$ ${num(t.resultado)}`, t.resultado >= 0 ? "text-emerald-700" : "text-rose-700"],
-              ["Margen", t.margen === null ? "—" : `${(t.margen * 100).toFixed(1)}%`, "text-neutral-950"],
-              ["Eventos", `${t.eventosIncluidos} / ${data.eventos.length}`, "text-neutral-950"],
-            ].map(([label, value, color]) => (
-              <div key={label} className="min-w-0 border-b border-neutral-100 px-4 py-4 last:col-span-2 lg:border-b-0 lg:last:col-span-1">
-                <dt className="text-[12px] font-medium text-neutral-500">{label}</dt>
-                <dd className={`mt-1 whitespace-nowrap text-lg font-semibold tabular-nums xl:text-xl ${color}`}>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <KpiBand label="Rendición en ARS" className="[&_dd]:[overflow-wrap:anywhere]" items={[
+            { label: "Cobrado", value: `$ ${num(t.cobrado)}`, hint: "ARS" },
+            { label: "Costo de ventas", value: `$ ${num(t.costoTotal)}`, hint: "ARS" },
+            { label: "Resultado", value: `$ ${num(t.resultado)}`, hint: "ARS", tone: t.resultado < 0 ? "negative" : t.resultado > 0 ? "positive" : "neutral" },
+            { label: "Margen", value: t.margen === null ? "—" : `${(t.margen * 100).toFixed(1)}%` },
+            { label: "Eventos incluidos", value: `${t.eventosIncluidos} / ${data.eventos.length}` },
+          ]} />
 
           {excluidos.length > 0 && (
-            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
-              <strong className="font-semibold">
-                {excluidos.length} evento{excluidos.length === 1 ? "" : "s"} fuera del total
-              </strong>{" "}
-              porque tienen pagos o cobros en USD sin tipo de cambio (cargalo en el movimiento):{" "}
+            <Alert tone="warning" title={`${excluidos.length} ${excluidos.length === 1 ? "evento" : "eventos"} fuera del total`}>
+              Movimientos en USD sin tipo de cambio en{" "}
               {excluidos.map((e, i) => (
                 <span key={e.id}>
                   {i > 0 && ", "}
@@ -379,15 +375,13 @@ export function RendicionView() {
                 </span>
               ))}
               .
-            </p>
+            </Alert>
           )}
 
           {data.eventos.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center text-sm text-neutral-500">
-              No hay eventos con fecha en {data.anio}.
-            </p>
+            <div className="surface"><EmptyState compact title={`No hay eventos en ${data.anio}`} /></div>
           ) : (
-            <div className="rendicion-wrap">
+            <div className="rendicion-wrap max-w-full" role="region" aria-label="Matriz de rendición" tabIndex={0}>
               <table className="rendicion">
                 <caption className="sr-only">
                   Rendición de eventos {data.anio}, importes en pesos
@@ -395,7 +389,7 @@ export function RendicionView() {
                 <thead>
                   <tr>
                     <th scope="col" className="rendicion-label">
-                      <span className="text-[11px] font-medium text-neutral-400">
+                      <span className="text-xs font-medium text-neutral-500">
                         {vista === "meses" ? "Por mes del evento · ARS" : "Importes en ARS"}
                       </span>
                     </th>
