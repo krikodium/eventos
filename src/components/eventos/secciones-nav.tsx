@@ -36,9 +36,9 @@ export function SeccionesNav({
   return (
     <nav
       aria-label="Secciones del evento"
-      className="sticky top-0 z-30 -mx-4 mb-6 border-b border-neutral-200 bg-surface-muted/95 px-4 backdrop-blur sm:-mx-6 sm:px-6"
+      className="sticky-below-header mb-6 min-w-0 border-b border-neutral-200 bg-background"
     >
-      <div className="scroll-x-limpio flex gap-1 overflow-x-auto py-2">
+      <div className="scroll-x-limpio flex gap-1 overflow-x-auto px-1 py-2">
         {items.map((item) => {
           const activo = item.id === activa;
           return (
@@ -47,9 +47,9 @@ export function SeccionesNav({
               href={href(item.id)}
               scroll={false}
               aria-current={activo ? "page" : undefined}
-              className={`inline-flex shrink-0 items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-medium transition ${
+              className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3.5 py-2 text-[13px] font-medium transition ${
                 activo
-                  ? "bg-accent-600 text-white"
+                  ? "bg-surface-active text-accent-700"
                   : "text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900"
               }`}
             >
@@ -57,7 +57,7 @@ export function SeccionesNav({
               {item.badge !== undefined && item.badge > 0 && (
                 <span
                   className={`rounded px-1.5 text-[11px] tabular-nums ${
-                    activo ? "bg-white/20 text-white" : "bg-neutral-200 text-neutral-600"
+                    activo ? "bg-surface text-accent-700" : "bg-neutral-200 text-neutral-600"
                   }`}
                 >
                   {item.badge}

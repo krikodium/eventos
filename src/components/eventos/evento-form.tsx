@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/segmented";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { ESTADO_EVENTO } from "@/lib/estados";
@@ -46,8 +48,8 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
   const [error, setError] = useState("");
   const [form, setForm] = useState({
     nombre: evento?.nombre ?? "",
-    fecha: evento?.fecha?.slice(0, 10) ?? "",
-    fechaFin: evento?.fechaFin?.slice(0, 10) ?? "",
+    fecha: evento?.fecha ?? "",
+    fechaFin: evento?.fechaFin ?? "",
     tipo: evento?.tipo ?? "CORPORATIVO",
     cliente: evento?.cliente ?? "",
     estado: evento?.estado ?? "BORRADOR",
@@ -70,6 +72,7 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading || eliminando) return;
     const montos = { presupuestoTotal: "Presupuesto total", honorariosHC: "Honorarios HC", viaticosArmado: "Viáticos armado" } as const;
     const normalizados: Record<string, string | null> = {};
     for (const [k, etiqueta] of Object.entries(montos)) {
@@ -133,12 +136,8 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
   }
 
   return (
-    <form onSubmit={handleSubmit} className="registro" noValidate>
+    <form onSubmit={handleSubmit} className="surface">
       {dialogo}
-      <header className="registro-header">
-        <h2>{evento ? "Editar evento" : "Nuevo evento"}</h2>
-      </header>
-
       <div className="registro-body">
         <p className="form-section">Datos del evento</p>
         <div className="registro-row">
@@ -147,14 +146,12 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
           <Texto id="ev-organizadora" label="Organizadora" value={form.organizadora} onChange={set("organizadora")} placeholder="Opcional" />
         </div>
         <div className="registro-row">
-          <div className="field field-narrow">
-            <label htmlFor="ev-fecha" className="field-label">Fecha<span className="text-rose-500"> *</span></label>
+          <Field label="Fecha" className="field field-narrow" required>
             <input id="ev-fecha" type="date" required value={form.fecha} onChange={(e) => set("fecha")(e.target.value)} />
-          </div>
-          <div className="field field-narrow">
-            <label htmlFor="ev-fechafin" className="field-label">Fecha de fin</label>
+          </Field>
+          <Field label="Fecha de fin" className="field field-narrow">
             <input id="ev-fechafin" type="date" min={form.fecha || undefined} value={form.fechaFin} onChange={(e) => set("fechaFin")(e.target.value)} />
-          </div>
+          </Field>
           <div className="field">
             <span className="field-label">Tipo</span>
             <Segmented
@@ -167,50 +164,43 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
               ]}
             />
           </div>
-          <div className="field">
-            <label htmlFor="ev-estado" className="field-label">Estado</label>
+          <Field label="Estado" className="field">
             <select id="ev-estado" value={form.estado} onChange={(e) => set("estado")(e.target.value)}>
               {Object.entries(ESTADO_EVENTO).map(([v, { label }]) => (
                 <option key={v} value={v}>{label}</option>
               ))}
             </select>
-          </div>
+          </Field>
         </div>
         <div className="registro-row">
-          <div className="field field-grow">
-            <label htmlFor="ev-descripcion" className="field-label">Descripción</label>
+          <Field label="Descripción" className="field field-grow">
             <input id="ev-descripcion" value={form.descripcion} placeholder="Opcional" onChange={(e) => set("descripcion")(e.target.value)} />
-          </div>
+          </Field>
         </div>
 
         <p className="form-section">Lugar e ingreso al predio</p>
         <div className="registro-row">
-          <div className="field field-grow">
-            <label htmlFor="ev-lugar" className="field-label">Lugar o predio</label>
+          <Field label="Lugar o predio" className="field field-grow">
             <input id="ev-lugar" maxLength={160} value={form.lugar} onChange={(e) => set("lugar")(e.target.value)} />
-          </div>
-          <div className="field field-grow">
-            <label htmlFor="ev-direccion" className="field-label">Dirección</label>
+          </Field>
+          <Field label="Dirección" className="field field-grow">
             <input id="ev-direccion" maxLength={240} value={form.direccion} onChange={(e) => set("direccion")(e.target.value)} />
-          </div>
+          </Field>
           <Texto id="ev-provincia" label="Provincia" value={form.provincia} onChange={set("provincia")} placeholder="Ej. Buenos Aires" />
           <Texto id="ev-localidad" label="Localidad" value={form.localidad} onChange={set("localidad")} placeholder="Ej. Baradero" />
         </div>
         <div className="registro-row">
-          <div className="field field-grow">
-            <label htmlFor="ev-seguro-beneficiarios" className="field-label">Beneficiarios de la cláusula de no repetición</label>
+          <Field label="Beneficiarios de la cláusula de no repetición" className="field field-grow">
             <textarea id="ev-seguro-beneficiarios" rows={3} maxLength={2000} placeholder="Una razón social y su CUIT por línea" value={form.seguroBeneficiarios} onChange={(e) => set("seguroBeneficiarios")(e.target.value)} />
-          </div>
-          <div className="field">
-            <label htmlFor="ev-seguro-contacto" className="field-label">Correo para enviar documentación</label>
+          </Field>
+          <Field label="Correo para enviar documentación" className="field">
             <input id="ev-seguro-contacto" type="email" maxLength={254} value={form.seguroContacto} onChange={(e) => set("seguroContacto")(e.target.value)} />
-          </div>
+          </Field>
         </div>
         <div className="registro-row">
-          <div className="field field-grow">
-            <label htmlFor="ev-seguro-requisitos" className="field-label">Documentación requerida por el predio</label>
+          <Field label="Documentación requerida por el predio" className="field field-grow">
             <textarea id="ev-seguro-requisitos" rows={3} maxLength={4000} placeholder="Ej. Certificado de accidentes personales con nómina, comprobantes y seguro del vehículo" value={form.seguroRequisitos} onChange={(e) => set("seguroRequisitos")(e.target.value)} />
-          </div>
+          </Field>
         </div>
 
         <p className="form-section">Comercial</p>
@@ -225,30 +215,19 @@ export function EventoForm({ evento, tieneMovimientos = false }: EventoFormProps
         </div>
       </div>
 
-      <footer className="registro-footer">
-        <div className="min-h-5 text-[13px]" aria-live="polite">
-          {error && <span className="font-medium text-rose-700">{error}</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {evento && (
-            <button
-              type="button"
-              onClick={eliminar}
-              disabled={eliminando || tieneMovimientos}
-              title={tieneMovimientos ? "Tiene movimientos: cambiale el estado en vez de eliminarlo" : undefined}
-              className="rounded-md px-3 py-2 text-[13px] font-medium text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-            >
-              {eliminando ? "Eliminando…" : "Eliminar evento"}
-            </button>
-          )}
-          <button type="button" onClick={() => router.back()} className="btn btn-secondary h-10">
-            Cancelar
-          </button>
-          <button type="submit" disabled={loading} className="btn btn-primary h-10">
-            {loading && <LoadingSpinner className="h-4 w-4 text-white" />}
-            {loading ? "Guardando…" : evento ? "Guardar cambios" : "Crear evento"}
-          </button>
-        </div>
+      <footer className="surface-footer flex flex-wrap items-center justify-end gap-3 py-4">
+        {error && <Alert tone="danger" className="w-full">{error}</Alert>}
+        {evento && (
+          <Button variant="danger" onClick={eliminar} loading={eliminando}
+            disabled={loading || tieneMovimientos}
+            title={tieneMovimientos ? "El evento tiene movimientos registrados" : undefined}>
+            Eliminar evento
+          </Button>
+        )}
+        <Button variant="secondary" href={evento ? "/eventos/" + evento.id : "/eventos"}>Cancelar</Button>
+        <Button type="submit" loading={loading} disabled={eliminando}>
+          {evento ? "Guardar cambios" : "Crear evento"}
+        </Button>
       </footer>
     </form>
   );
@@ -274,32 +253,25 @@ function Texto({
   required?: boolean;
 }) {
   return (
-    <div className={`field ${grow ? "field-grow" : ""} ${narrow ? "field-narrow" : ""}`}>
-      <label htmlFor={id} className="field-label">
-        {label}
-        {required && <span className="text-rose-500"> *</span>}
-      </label>
-      <input id={id} value={value} required={required} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-    </div>
+    <Field label={label} required={required} className={grow ? "field field-grow" : narrow ? "field field-narrow" : "field"}>
+      <input id={id} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} />
+    </Field>
   );
 }
 
 function Monto({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
   return (
-    <div className="field">
-      <label htmlFor={id} className="field-label">{label}</label>
-      <div className="money-input">
-        <span aria-hidden>$</span>
-        <input
-          id={id}
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="0"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={() => onChange(formatMontoInput(value))}
-        />
-      </div>
-    </div>
+    <Field label={label + " (ARS)"} className="field">
+      <input
+        id={id}
+        inputMode="decimal"
+        autoComplete="off"
+        className="text-right tabular-nums"
+        placeholder="0"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        onBlur={() => onChange(formatMontoInput(value))}
+      />
+    </Field>
   );
 }

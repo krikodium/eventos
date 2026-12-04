@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Button } from "@/components/ui/button";
 import { Vencimiento } from "@/components/dashboard/agenda-proveedores";
 import { importeEvento } from "@/lib/detalle-evento";
 import type { AgendaEvento } from "@/lib/agenda-proveedores";
@@ -16,9 +18,9 @@ export function EstadoProveedoresEvento({ agenda, enPagos = false, puedeEditar =
           <h2 id="titulo-pagos-proveedor" className="text-lg font-semibold text-neutral-950">Pagos a proveedores</h2>
           <p className="mt-1 text-sm text-neutral-500">Importe acordado y pagos imputados a cada cotización.</p>
         </div>
-        {!enPagos && <Link className="chip" href={`/eventos/${agenda.id}?s=pagos`}>Abrir pagos</Link>}
+        {!enPagos && <Button variant="secondary" href={"/eventos/" + agenda.id + "?s=pagos"}>Abrir pagos</Button>}
       </header>
-      {agenda.saldos.length === 0 ? <p className="empty">Todavía no hay cotizaciones para este evento.</p> : (
+      {agenda.saldos.length === 0 ? <div className="surface"><EmptyState compact title="Todavía no hay cotizaciones para este evento" /></div> : (
         <div className="table-wrap" tabIndex={0} aria-label="Cotizaciones y pagos a proveedores">
           <table className="table min-w-[730px]" aria-label="Cotizaciones y pagos a proveedores">
             <thead><tr>
@@ -51,7 +53,7 @@ export function EstadoProveedoresEvento({ agenda, enPagos = false, puedeEditar =
       )}
       {agenda.sinMoneda > 0 && <p className="text-sm text-amber-800">Hay {agenda.sinMoneda} {agenda.sinMoneda === 1 ? "registro excluido" : "registros excluidos"} por forma de pago inválida.</p>}
       {agenda.totales.filter(t => [t.acordado, t.pagado, t.pendiente].some(n => n !== "0.00")).map(t => (
-        <div key={t.moneda} className="rounded-lg border border-neutral-200 bg-white px-4 py-3 text-sm">
+        <div key={t.moneda} className="surface px-4 py-3 text-sm">
           <dl className="flex flex-wrap gap-x-7 gap-y-2">
             <div><dt className="text-xs text-neutral-500">Acordado {t.moneda}</dt><dd className="font-semibold tabular-nums">{importeEvento(t.acordado, t.moneda)}</dd></div>
             <div><dt className="text-xs text-neutral-500">Pagos realizados {t.moneda}</dt><dd className="font-semibold tabular-nums">{importeEvento(t.pagado, t.moneda)}</dd></div>

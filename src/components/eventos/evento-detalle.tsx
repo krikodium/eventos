@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { fechaArgentina } from "@/lib/fechas";
+import { useAccionesMovimiento } from "./acciones-movimiento";
 import { useRouter } from "next/navigation";
 import { PagosProveedores, TcDetalle } from "./pagos-proveedores";
 import { PlanillaUtileros } from "./planilla-utileros";
@@ -25,12 +29,15 @@ type Evento = {
     numeroFactura?: string | null;
     tipoCambio?: number | null;
     rol?: string;
+    proveedorId: string;
+    fechaVencimiento?: Date | null;
     compromisoId?: string | null;
     proveedor: { nombre: string };
     rubro: { nombre: string };
   }>;
   diasUtileros: Array<{
     id: string;
+    puedeEliminar: boolean;
     dias: number;
     monto: number;
     tipo?: string;
@@ -70,8 +77,6 @@ type Evento = {
   }>;
 };
 
-type TabId = "pagos" | "utileros" | "caja" | "ingresos";
-
 type Props = {
   evento: Evento;
   permisos: EventosPermisos;
@@ -81,39 +86,17 @@ type Props = {
   /** Saldo de caja por moneda, calculado en el servidor. */
   saldosCaja: { saldoArs: string; saldoUsd: string };
   isAdmin: boolean;
+  utilerosRemovibles: string[];
   verMovimientos: boolean;
   /** Sección activa, decidida por la URL en la página. */
   seccion: "cobros" | "pagos" | "utileros" | "caja";
 };
 
-export function EventoDetalle({ evento, permisos, compromisosResumen, proveedores, saldosCaja, isAdmin, verMovimientos, seccion }: Props) {
+export function EventoDetalle({ evento, permisos, compromisosResumen, proveedores, saldosCaja, isAdmin, utilerosRemovibles, verMovimientos, seccion }: Props) {
   const router = useRouter();
 
-  const verPagos =
-    permisos.cargaCompromisosProveedor ||
-    permisos.verMovimientosProveedorDetalle ||
-    permisos.registrarPagosProveedorMovimiento;
-
   const soloVistaCompromisos =
-    permisos.cargaCompromisosProveedor &&
-    !permisos.verMovimientosProveedorDetalle &&
-    !permisos.registrarPagosProveedorMovimiento;
-
-  const verUtileros =
-    permisos.planillaUtilerosAgregar ||
-    permisos.planillaUtilerosEditarTareas ||
-    permisos.planillaUtilerosVerPagosDetalle;
-
-  const verCaja = permisos.cajaChicaVer;
-  const verIngresos = permisos.eventoVerTabIngresos;
-
-  const MAPA: Record<string, TabId> = {
-    cobros: "ingresos",
-    pagos: "pagos",
-    utileros: "utileros",
-    caja: "caja",
-  };
-  const tabActivo: TabId = MAPA[seccion] ?? "pagos";
+    !isAdmin && !permisos.verMovimientosProveedorDetalle && !permisos.registrarPagosProveedorMovimiento;
 
   const [errorArmado, setErrorArmado] = useState("");
   async function handleDiasArmadoChange(dias: number) {
@@ -154,15 +137,15 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
             />
           )}
           {verMovimientos && (
-            <Link href={`/eventos/${evento.id}#movimientos`} className="chip h-9">
+            <Button variant="secondary" href={`/eventos/${evento.id}#movimientos`}>
               Ver movimientos
-            </Link>
+            </Button>
           )}
         </div>
       )}
 
       <div>
-        {tabActivo === "pagos" && verPagos && (
+        {seccion === "pagos" && (
           <>
             {soloVistaCompromisos ? (
               <CompromisosProveedorEmpleado
@@ -170,21 +153,24 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
                 items={compromisosResumen}
                 proveedores={proveedores}
                 puedeCargar={permisos.cargaCompromisosProveedor}
+                puedeEliminar={permisos.eliminarPagosProveedor || permisos.cargaCompromisosProveedor}
               />
             ) : (
               <PagosProveedores
                 pagos={evento.pagosProveedores}
-                puedeEliminar={permisos.eliminarPagosProveedor}
+                puedeEliminar={isAdmin || permisos.eliminarPagosProveedor}
+                puedeEditar={isAdmin || permisos.editarPagosProveedor}
+                puedeEditarCotizaciones={isAdmin || permisos.cargaCompromisosProveedor}
                 tcEvento={evento.tipoCambioUsd}
               />
             )}
           </>
         )}
 
-        {tabActivo === "utileros" && errorArmado && (
-          <p role="alert" className="form-error mb-4">{errorArmado}</p>
+        {seccion === "utileros" && errorArmado && (
+          <Alert tone="danger" className="mb-4">{errorArmado}</Alert>
         )}
-        {tabActivo === "utileros" && verUtileros && (
+        {seccion === "utileros" && (
           <PlanillaUtileros
             eventoId={evento.id}
             fecha={evento.fecha}
@@ -194,7 +180,10 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
             puedeEditarDiasArmado={isAdmin && permisos.planillaUtilerosEditarDiasArmado}
             puedeAgregarTareas={permisos.planillaUtilerosAgregar}
             puedeEditarMontosTarea={permisos.planillaUtilerosEditarTareas}
-            puedeVerColumnasPago={permisos.planillaUtilerosVerPagosDetalle}
+            puedeVerColumnasPago={isAdmin || permisos.planillaUtilerosVerPagosDetalle}
+            puedeRegistrarPagos={isAdmin || permisos.planillaUtilerosRegistrarPagos}
+            puedeEliminar={isAdmin || permisos.planillaUtilerosEliminar}
+            utilerosRemovibles={utilerosRemovibles}
             puedeRegistrarEfectivo={isAdmin}
             onDiasArmadoChange={
               isAdmin && permisos.planillaUtilerosEditarDiasArmado ? handleDiasArmadoChange : undefined
@@ -202,15 +191,12 @@ export function EventoDetalle({ evento, permisos, compromisosResumen, proveedore
           />
         )}
 
-        {tabActivo === "caja" && verCaja && (
-          <div>
-            {permisos.cajaChicaVer && (
-              <CajaChicaForm movimientos={evento.cajaChica ?? []} saldos={saldosCaja} tcEvento={evento.tipoCambioUsd} />
-            )}
-          </div>
+        {seccion === "caja" && (
+          <CajaChicaForm movimientos={evento.cajaChica ?? []} saldos={saldosCaja}
+            tcEvento={evento.tipoCambioUsd} puedeEditar={isAdmin || permisos.cajaChicaEditar} />
         )}
 
-        {tabActivo === "ingresos" && verIngresos && (
+        {seccion === "cobros" && (
           <ListaCobros
             ingresos={evento.ingresos}
             etiquetas={etiquetaIngreso}
@@ -288,10 +274,10 @@ function EditorTipoCambioUsd({
               e.currentTarget.blur();
             }
           }}
-          className="min-h-9! text-[13px]!"
+          className="text-sm"
         />
       </div>
-      {estado === "guardando" && <span className="text-xs text-neutral-400">Guardando…</span>}
+      {estado === "guardando" && <span className="text-xs text-neutral-500">Guardando…</span>}
     </div>
   );
 }
@@ -315,43 +301,48 @@ function ListaCobros({
   const totalArs = sumarImportesArsSeguro(ingresos.filter(i => monedaDeMetodo(i.metodoPago) === "ARS").map(i => i.monto));
   const totalUsd = sumarImportesArsSeguro(ingresos.filter(i => monedaDeMetodo(i.metodoPago) === "USD").map(i => i.monto));
 
+  const { acciones, dialogos } = useAccionesMovimiento();
   if (ingresos.length === 0) {
-    return (
-      <p className="empty">
-        Todavía no hay cobros registrados{puedeCargar ? "." : " (solo un administrador puede cargarlos)."}
-      </p>
-    );
+    return <div className="surface"><EmptyState compact title="Todavía no hay cobros registrados" /></div>;
   }
 
   return (
     <div className="space-y-4">
+      {dialogos}
       <div className="table-wrap">
-        <table className="table">
+        <table className="table table-stack">
           <thead>
             <tr>
               <th>Fecha</th>
               <th>Concepto</th>
               <th>Forma de pago</th>
               <th>Factura</th>
-              <th className="text-right">Monto</th>
+              <th className="num">Monto</th>
+              {puedeCargar && <th><span className="sr-only">Acciones</span></th>}
             </tr>
           </thead>
           <tbody>
             {ordenados.map((i) => (
               <tr key={i.id}>
-                <td className="whitespace-nowrap tabular-nums">
-                  {new Date(i.fecha).toLocaleDateString("es-AR")}
+                <td data-label="Fecha" className="tabular-nums">
+                  {fechaArgentina(i.fecha).split("-").reverse().join("/")}
                 </td>
-                <td>
+                <td data-primary className="break-words">
                   <p className="font-medium text-neutral-900">{etiquetas.get(i.id) ?? i.tipo}</p>
                   {i.concepto && <p className="text-xs text-neutral-500">{i.concepto}</p>}
                 </td>
-                <td className="whitespace-nowrap">{metodos[i.metodoPago ?? ""] ?? i.metodoPago ?? "—"}</td>
-                <td className="whitespace-nowrap tabular-nums">{i.numeroFactura ?? "—"}</td>
-                <td className="whitespace-nowrap text-right font-semibold tabular-nums text-emerald-700">
+                <td data-label="Forma de pago">{metodos[i.metodoPago ?? ""] ?? i.metodoPago ?? "—"}</td>
+                <td data-label="Factura" className="break-all tabular-nums">{i.numeroFactura ?? "—"}</td>
+                <td data-label="Monto" className="num font-semibold text-emerald-700">
+                  <span>
                   {formatMonto(i.monto, monedaDeMetodo(i.metodoPago))}
                   <TcDetalle monto={i.monto} metodoPago={i.metodoPago} tipoCambio={i.tipoCambio} tcEvento={tcEvento} />
+                  </span>
                 </td>
+                {puedeCargar && <td>{acciones({
+                  movimiento: i, datos: { clase: "cobro", tipo: i.tipo },
+                  etiqueta: etiquetas.get(i.id) ?? i.tipo, editar: true, eliminar: true,
+                })}</td>}
               </tr>
             ))}
           </tbody>
