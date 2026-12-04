@@ -1,18 +1,20 @@
 import { NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { ErrorNegocio, respuestaError } from "@/lib/errores-api";
 import { exigirPermiso, sesionApi } from "@/lib/sesion-api";
+import { bloquearEventoParaTareas } from "@/lib/tareas-utileros";
 
 /**
  * Saca a un utilero de un evento: borra todas sus tareas (DiaUtilero) y su
  * fila de pagos (UtileroEnEvento) de ese evento, en una sola transacción y con
  * una fila de auditoría por cada registro borrado.
  *
- * Permiso: admin o `planillaUtilerosEliminar`. Si el utilero tiene pagos
- * cargados (anticipo, transferencia o efectivo), además hace falta
- * `planillaUtilerosRegistrarPagos`: borrar un pago es tocar pagos.
+ * Permiso: admin o `planillaUtilerosEliminar`. Si hay pagos cargados, se
+ * exige lo mismo que al borrar una sola tarea o pago:
+ * - transferencia o anticipo (en UtileroEnEvento o legacy en DiaUtilero):
+ *   `planillaUtilerosRegistrarPagos`;
+ * - efectivo (en cualquiera de las dos tablas): solo admin.
  */
 export async function DELETE(
   _req: Request,
@@ -27,14 +29,9 @@ export async function DELETE(
     const { id: eventoId, utileroId } = await params;
 
     const borrados = await prisma.$transaction(async (tx) => {
-      // Bloqueo primero: un pago cargado en paralelo no puede colarse entre el
-      // chequeo de permisos y el borrado.
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "UtileroEnEvento" WHERE "eventoId" = ${eventoId} AND "utileroId" = ${utileroId} FOR UPDATE`
-      );
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "DiaUtilero" WHERE "eventoId" = ${eventoId} AND "utileroId" = ${utileroId} ORDER BY "id" FOR UPDATE`
-      );
+      // Mismo bloqueo (fila del Evento) que el alta, la edición y la baja de
+      // tareas: un pago cargado en paralelo no se cuela entre chequeo y borrado.
+      await bloquearEventoParaTareas(tx, eventoId);
       const tareas = await tx.diaUtilero.findMany({ where: { eventoId, utileroId } });
       const pagos = await tx.utileroEnEvento.findUnique({
         where: { eventoId_utileroId: { eventoId, utileroId } },
@@ -42,10 +39,20 @@ export async function DELETE(
       if (tareas.length === 0 && !pagos) {
         throw new ErrorNegocio(404, "Ese utilero no está cargado en el evento");
       }
-      const tienePagos =
-        !!pagos && (pagos.anticipo > 0 || (pagos.montoTransferencia ?? 0) > 0 || (pagos.montoEfectivo ?? 0) > 0);
-      if (tienePagos && !(s.isAdmin || s.permisos.planillaUtilerosRegistrarPagos)) {
-        throw new ErrorNegocio(403, "El utilero tiene pagos cargados: borrarlos requiere permiso para registrar pagos");
+      const hayEfectivo =
+        (pagos?.montoEfectivo ?? 0) > 0 || tareas.some((t) => (t.montoEfectivo ?? 0) > 0);
+      const hayTransferencia =
+        (pagos?.anticipo ?? 0) > 0 ||
+        (pagos?.montoTransferencia ?? 0) > 0 ||
+        tareas.some((t) => (t.montoTransferencia ?? 0) > 0);
+      if (hayTransferencia) {
+        exigirPermiso(
+          s.isAdmin || s.permisos.planillaUtilerosRegistrarPagos,
+          "El utilero tiene pagos cargados: borrarlos requiere permiso para registrar pagos"
+        );
+      }
+      if (hayEfectivo) {
+        exigirPermiso(s.isAdmin, "El utilero tiene efectivo entregado: solo un administrador puede sacarlo del evento");
       }
 
       for (const t of tareas) {

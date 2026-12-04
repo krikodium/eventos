@@ -139,8 +139,12 @@ Antes solo cambiaba `fechaVencimiento` de una cotización.
 
 ### DELETE /api/eventos/[id]/utileros/[utileroId] (nuevo) — sacar un utilero del evento
 - Borra todas sus `DiaUtilero` del evento y su `UtileroEnEvento`, en una transacción.
-- **Permiso**: ADMIN o `planillaUtilerosEliminar`; si tiene anticipo,
-  transferencia o efectivo > 0, además `planillaUtilerosRegistrarPagos`.
+- **Permiso**: ADMIN o `planillaUtilerosEliminar`. Si tiene anticipo o
+  transferencia > 0 (en `UtileroEnEvento` o legacy en alguna `DiaUtilero`),
+  además `planillaUtilerosRegistrarPagos`; si tiene efectivo > 0 en cualquiera
+  de las dos, solo ADMIN. Mismo criterio que `DELETE /api/dias-utilero/[id]`.
+- Bloquea la fila del Evento (`bloquearEventoParaTareas`), como el resto de las
+  escrituras de tareas.
 - 404 si el utilero no está en el evento.
 - **200**: `{ "ok": true, "borrados": { "tareas": number, "pagos": 0 | 1 } }`.
 
