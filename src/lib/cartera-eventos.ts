@@ -459,7 +459,8 @@ export function filtrarCartera(
     const tieneSaldo = c
       ? MONEDAS_EVENTO.some(moneda => decimalEvento(c.porCobrar?.[moneda] ?? "0").gt(0))
       : evento.porCobrar !== null && evento.porCobrar > 0;
-    if (filtros.cobranza === "saldo" && !tieneSaldo) return false;
+    // Cobros en otra moneda: saldo desconocido, se muestra entre los "con saldo" para revisarlo.
+    if (filtros.cobranza === "saldo" && !tieneSaldo && !c?.cobroOtraMoneda) return false;
     if (filtros.cobranza === "saldados" && !(conPresupuesto && !tieneSaldo && !c?.cobroOtraMoneda && (c || evento.porCobrar === 0))) return false;
     if (filtros.cobranza === "sin-presupuesto" && (conPresupuesto || c?.pendienteConversion)) return false;
 

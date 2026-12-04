@@ -232,6 +232,7 @@ model PagoProveedor {
   @@index([eventoId])
   @@index([proveedorId])
   @@index([compromisoId])
+  @@index([rol, fechaVencimiento])
 }
 
 model Utilero {

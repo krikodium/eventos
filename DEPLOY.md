@@ -15,7 +15,7 @@ que los necesita.
 
 Todos son idempotentes **salvo el paso 2**, que es destructivo (ver abajo).
 
-> **Producción (base existente): correr solo los pasos pendientes, hoy 8 → 15.**
+> **Producción (base existente): correr solo los pasos pendientes, hoy 8 → 16.**
 > Nunca volver a correr el paso 2.
 
 ### Lista completa, en orden
@@ -37,9 +37,10 @@ Todos son idempotentes **salvo el paso 2**, que es destructivo (ver abajo).
 | 13 | `prisma/eventos-migration-lugar-seguro.sql` | Lugar, dirección y datos del seguro del evento. **Obligatorio: sin estas columnas se cae el detalle del evento.** |
 | 14 | `prisma/eventos-migration-auditoria-utileros.sql` | Misma tabla `RegistroAuditoria` que el paso 12 (idempotente; no hace nada si el 12 ya corrió). |
 | 15 | `prisma/eventos-migration-agenda-tareas.sql` | Tabla `AgendaTarea` (agenda del inicio). **Obligatorio: sin ella se cae el calendario.** |
+| 16 | `prisma/eventos-migration-indice-cotizaciones.sql` | Índice `PagoProveedor(rol, fechaVencimiento)` para la deuda vencida del inicio. Solo aditivo; sin él funciona igual, pero más lento. |
 
-En una base que ya tenía aplicados los pasos 1–7, alcanza con correr 8 → 15.
-Correr de nuevo cualquiera de los pasos 1 y 3–15 no cambia nada (el 12 aplica
+En una base que ya tenía aplicados los pasos 1–7, alcanza con correr 8 → 16.
+Correr de nuevo cualquiera de los pasos 1 y 3–16 no cambia nada (el 12 aplica
 sus cambios de permisos una sola vez, registrados en la tabla `_MigracionAplicada`).
 
 **Base nueva:** hoy no hay un script de bootstrap de `EventosUsuario` sin la

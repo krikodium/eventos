@@ -8,14 +8,26 @@ import { PasswordField } from "@/components/auth/password-field";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
+/**
+ * Solo rutas del mismo origen. Se resuelve con el parser de URL del navegador,
+ * que es el que después interpreta la ruta: así "/\evil.com" o "/%09/evil.com"
+ * (tab que el parser descarta) no se escapan como "//evil.com".
+ */
+function rutaInterna(pedida: string): string {
+  if (typeof window === "undefined") return "/";
+  try {
+    const url = new URL(pedida, window.location.origin);
+    return url.origin === window.location.origin ? url.pathname + url.search + url.hash : "/";
+  } catch {
+    return "/";
+  }
+}
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedCallback = searchParams.get("callbackUrl") || "/";
-  // Solo rutas internas: "/\evil.com" el navegador lo normaliza a "//evil.com".
-  const callbackUrl = requestedCallback.startsWith("/") && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
-    ? requestedCallback
-    : "/";
+  const callbackUrl = rutaInterna(requestedCallback);
   const activado = searchParams.get("activado") === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

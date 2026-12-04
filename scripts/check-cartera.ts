@@ -252,6 +252,7 @@ check(
   check("sin presupuesto ni heredado", por("nada").presupuesto, null);
   const filtros: FiltrosCartera = { busqueda: "", estado: "todos", tipo: "todos", periodo: "todos", cobranza: "saldados", orden: "fecha", moneda: "ARS" } as FiltrosCartera;
   check("otra moneda no cuenta como saldado", filtrarCartera(cartera, filtros, hoy).map(e => e.id).includes("otra"), false);
+  check("otra moneda aparece entre los con saldo", filtrarCartera(cartera, { ...filtros, cobranza: "saldo" }, hoy).map(e => e.id).includes("otra"), true);
   const sinPermiso = construirCarteraEventos({
     eventos: [{ ...evBase, id: "x", nombre: "X", presupuestoTotal: 1000 }],
     ingresos: [], proveedores: [], utileros: [], cajaChica: [], presupuestos: null,

@@ -10,7 +10,7 @@ import { esTipoTareaAgenda, puedeEditarTareaAgenda, puedeProgramarPago } from "@
 import { fechaArgentina } from "@/lib/fechas";
 import { presupuestosVigentesPorEvento, type PresupuestoVigente } from "@/lib/presupuestos/vigente";
 import { TIPO_TAREA } from "@/lib/estados";
-import { ROL_COMPROMISO } from "@/lib/pagos-proveedor-utils";
+import { ROL_COMPROMISO, ROL_MOVIMIENTO } from "@/lib/pagos-proveedor-utils";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { SectionHeading } from "@/components/layout/section-heading";
@@ -74,18 +74,36 @@ async function leerAgendaProveedores(ahora: Date, hoy: string, mes: string) {
   ventanaFin.setUTCMonth(ventanaFin.getUTCMonth() + 7);
   const cotizacionesDelMes = { rol: ROL_COMPROMISO, OR: intervalosArgentina(inicio, fin).map(fechaVencimiento => ({ fechaVencimiento })) };
   // Deuda que no puede quedar afuera por la ventana: cotizaciones vencidas antes
-  // del mes visible o sin vencimiento, de cualquier evento. Las saldadas se
-  // descartan después (el saldo se calcula en memoria con sus pagos imputados).
-  const cotizacionesAnteriores: Prisma.PagoProveedorWhereInput = {
-    rol: ROL_COMPROMISO, OR: [{ fechaVencimiento: null }, { fechaVencimiento: { lt: inicio } }],
-  };
-  const enVentana = (fecha: Date) => fecha >= ventanaInicio && fecha < new Date(ventanaFin.getTime() + 3 * 60 * 60 * 1000);
+  // de HOY (no del mes visible) o sin vencimiento, de cualquier evento, con saldo.
+  // El saldo se filtra en la base para no levantar todo el histórico. Es
+  // conservador: solo descuenta pagos del mismo proveedor y la misma moneda con
+  // métodos conocidos; el saldo exacto lo calcula agendaEvento en memoria.
+  const inicioDeHoy = new Date(`${hoy}T00:00:00Z`);
+  const pendientes = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT c."id"
+    FROM "PagoProveedor" c
+    LEFT JOIN "PagoProveedor" p
+      ON p."compromisoId" = c."id"
+     AND p."rol" = ${ROL_MOVIMIENTO}
+     AND p."proveedorId" = c."proveedorId"
+     AND (CASE WHEN p."metodoPago" IN ('TRANSF_USD', 'EFECTIVO_USD') THEN 'USD'
+               WHEN p."metodoPago" IN ('TRANSF_ARS', 'EFECTIVO_ARS', 'EFECTIVO', 'TRANSFERENCIA') THEN 'ARS' END)
+       = (CASE WHEN c."metodoPago" LIKE '%USD' THEN 'USD' ELSE 'ARS' END)
+    WHERE c."rol" = ${ROL_COMPROMISO}
+      AND (c."fechaVencimiento" IS NULL OR c."fechaVencimiento" < ${inicioDeHoy})
+    GROUP BY c."id", c."monto"
+    HAVING c."monto" - COALESCE(SUM(p."monto"), 0) >= 0.005`);
+  const idsPendientes = pendientes.map(fila => fila.id);
+  const ventanaEventos = intervalosArgentina(ventanaInicio, ventanaFin);
+  // Mismo predicado que la consulta (incluye la medianoche UTC histórica).
+  const enVentana = (fecha: Date) => ventanaEventos.some(f =>
+    f.equals ? fecha.getTime() === (f.equals as Date).getTime()
+      : fecha >= (f.gte as Date) && fecha < (f.lt as Date) && fecha.getTime() !== (f.not as Date).getTime());
   const pagosVisibles: Prisma.PagoProveedorWhereInput = { OR: [
-    { evento: { OR: intervalosArgentina(ventanaInicio, ventanaFin).map(fecha => ({ fecha })) } },
+    { evento: { OR: ventanaEventos.map(fecha => ({ fecha })) } },
     cotizacionesDelMes,
     { compromiso: cotizacionesDelMes },
-    cotizacionesAnteriores,
-    { compromiso: cotizacionesAnteriores },
+    ...(idsPendientes.length > 0 ? [{ id: { in: idsPendientes } }, { compromisoId: { in: idsPendientes } }] : []),
   ] };
   const eventos = await prisma.evento.findMany({
     where: { pagosProveedores: { some: pagosVisibles } },

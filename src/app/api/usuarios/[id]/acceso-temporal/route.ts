@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { crearAccesoTemporal } from "@/lib/acceso-temporal";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { permisosDe, resolvePermisos } from "@/lib/permisos";
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -20,11 +21,19 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
 
   const target = await prisma.eventosUsuario.findUnique({
     where: { id },
-    select: { id: true, email: true, name: true, activo: true },
+    select: { id: true, email: true, name: true, activo: true, role: true, eventosPermisos: true },
   });
   if (!target) return NextResponse.json({ error: "Usuario no encontrado" }, { status: 404 });
   if (!target.activo) {
     return NextResponse.json({ error: "El usuario está desactivado: reactivalo antes de darle acceso" }, { status: 409 });
+  }
+  // La clave temporal vuelve en claro a quien la pide: restablecer el acceso de
+  // alguien con Finanzas equivale a obtener Finanzas. Solo quien ya lo tiene.
+  if (resolvePermisos(target.role, target.eventosPermisos).navReportes && !permisosDe(session.user)?.navReportes) {
+    return NextResponse.json(
+      { error: "Ese usuario ve Finanzas y Reportes: solo un administrador con ese permiso puede restablecer su acceso" },
+      { status: 403 }
+    );
   }
 
   const acceso = await crearAccesoTemporal();
