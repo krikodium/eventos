@@ -1,9 +1,11 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { Navbar } from "@/components/layout/navbar";
+import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { prisma } from "@/lib/prisma";
 import { CajaMovil, type CajaEvento } from "@/components/caja/caja-movil";
 import { saldosCajaPorMoneda } from "@/lib/saldos-caja";
+import { puedeVerSeccion } from "@/lib/permisos";
 
 export default async function CajaChicaPage({
   searchParams,
@@ -12,8 +14,7 @@ export default async function CajaChicaPage({
 }) {
   const session = await auth();
   if (!session?.user?.permisos) redirect("/login");
-  const isAdmin = session.user.role === "ADMIN";
-  if (!isAdmin && !session.user.permisos.cajaChicaVer) redirect("/");
+  if (!puedeVerSeccion(session.user, "cajaChica")) redirect("/");
 
   const { evento: eventoInicial } = await searchParams;
 
@@ -62,27 +63,13 @@ export default async function CajaChicaPage({
   }));
 
   return (
-    <div className="min-h-screen bg-background">
-      <Navbar />
-      <main className="finance-main px-4 py-6 sm:px-6 lg:py-10">
-        <header className="mb-8">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500">
-            Operación
-          </p>
-          <h1 className="mt-1 text-3xl font-medium tracking-[-0.02em] text-neutral-950">
-            Caja chica
-          </h1>
-          <p className="mt-1 text-[13px] text-neutral-500">
-            Cada gasto en su lugar. Administrá las cajas de tus eventos.
-          </p>
-        </header>
-
-        <CajaMovil
-          eventos={cajas}
-          nombreUsuario={session.user.name ?? session.user.email ?? ""}
-          eventoInicial={eventoInicial}
-        />
-      </main>
-    </div>
+    <AppShell>
+      <PageHeader eyebrow="Operación" title="Caja chica" description="Registrá gastos y reposiciones por evento." />
+      <CajaMovil
+        eventos={cajas}
+        nombreUsuario={session.user.name ?? session.user.email ?? ""}
+        eventoInicial={eventoInicial}
+      />
+    </AppShell>
   );
 }

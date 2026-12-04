@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useOptimistic, useRef, useState, useTransition, type FormEvent } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Badge } from "@/components/ui/estado-badge";
 import type { EstadoTono } from "@/lib/estados";
 
@@ -32,15 +36,16 @@ async function errorRespuesta(respuesta: Response, fallback: string) {
   return typeof cuerpo?.error === "string" ? cuerpo.error : fallback;
 }
 
-export function AgregarAccionAgenda({ fechaInicial, eventos, puedeCrearTarea, puedeProgramarPago, onGuardada }: {
+export function AgregarAccionAgenda({ fechaInicial, eventos, errorEventos, puedeCrearTarea, puedeProgramarPago, onGuardada }: {
   fechaInicial: string;
   eventos: { id: string; nombre: string }[];
+  errorEventos: boolean;
   puedeCrearTarea: boolean;
   puedeProgramarPago: boolean;
   onGuardada: (fecha: string) => void;
 }) {
   const id = useId();
-  const dialogo = useRef<HTMLDialogElement>(null);
+  const [abierto, setAbierto] = useState(false);
   const claveCreacion = useRef<string | null>(null);
   const guardandoRef = useRef(false);
   const tipoInicial = puedeCrearTarea ? "TAREA" : "PAGO_PROGRAMADO";
@@ -58,7 +63,7 @@ export function AgregarAccionAgenda({ fechaInicial, eventos, puedeCrearTarea, pu
     setEventoId("");
     setError("");
     claveCreacion.current = null;
-    dialogo.current?.showModal();
+    setAbierto(true);
   }
 
   async function guardar(event: FormEvent<HTMLFormElement>) {
@@ -82,7 +87,7 @@ export function AgregarAccionAgenda({ fechaInicial, eventos, puedeCrearTarea, pu
         body: JSON.stringify({ tipo, fecha, titulo: tituloLimpio, eventoId: eventoId || null, claveCreacion: claveCreacion.current }),
       });
       if (!respuesta.ok) throw new Error(await errorRespuesta(respuesta, "No se pudo agregar a la agenda."));
-      dialogo.current?.close();
+      setAbierto(false);
       onGuardada(fecha);
     } catch (error) {
       setError(error instanceof Error && !(error instanceof TypeError) ? error.message : "No se pudo guardar. Revisá la conexión y volvé a intentar.");
@@ -94,52 +99,40 @@ export function AgregarAccionAgenda({ fechaInicial, eventos, puedeCrearTarea, pu
 
   return (
     <>
-      <button type="button" onClick={abrir} className="btn btn-primary h-11 gap-1.5 px-4" aria-haspopup="dialog">
-        <span aria-hidden="true" className="text-lg leading-none">+</span>
-        Agregar a la agenda
-      </button>
-      <dialog
-        ref={dialogo}
-        aria-labelledby={`${id}-titulo-dialogo`}
-        className="confirm-dialog max-h-[calc(100dvh-2rem)] overflow-y-auto"
-        onCancel={(event) => { if (guardandoRef.current) event.preventDefault(); }}
-      >
-        <form onSubmit={guardar} onChange={() => { claveCreacion.current = null; setError(""); }} className="space-y-4 p-5 sm:p-6" aria-busy={guardando}>
-          <h2 id={`${id}-titulo-dialogo`} className="text-lg font-semibold tracking-tight text-neutral-950">Agregar a la agenda</h2>
+      <Button onClick={abrir} aria-haspopup="dialog">Agregar a la agenda</Button>
+      <Dialog open={abierto} onClose={() => setAbierto(false)} title="Agregar a la agenda"
+        dismissible={!guardando} footer={<>
+          <Button variant="secondary" onClick={() => setAbierto(false)} disabled={guardando}>Cancelar</Button>
+          <Button type="submit" form={id} loading={guardando}>Guardar</Button>
+        </>}>
+        <form id={id} onSubmit={guardar} onChange={() => { claveCreacion.current = null; setError(""); }} className="space-y-4" aria-busy={guardando}>
           <fieldset disabled={guardando} className="min-w-0 space-y-3">
             <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1.5 text-sm font-medium text-neutral-800">
-                Tipo
-                <select value={tipo} onChange={(event) => setTipo(event.currentTarget.value as TipoAccion)} className="w-full min-w-0">
+              <Field label="Tipo">
+                <select value={tipo} onChange={(event) => setTipo(event.currentTarget.value as TipoAccion)}>
                   {puedeCrearTarea && <option value="TAREA">{tiposAgenda.TAREA.label}</option>}
                   {puedeProgramarPago && <option value="PAGO_PROGRAMADO">{tiposAgenda.PAGO_PROGRAMADO.label}</option>}
                   {puedeProgramarPago && <option value="PREPARAR_PAGO">{tiposAgenda.PREPARAR_PAGO.label}</option>}
                 </select>
-              </label>
-              <label className="grid min-w-0 gap-1.5 text-sm font-medium text-neutral-800">
-                Fecha
-                <input type="date" required min="2000-01-01" max="2100-12-31" value={fecha} onChange={(event) => setFecha(event.currentTarget.value)} className="w-full min-w-0" />
-              </label>
+              </Field>
+              <Field label="Fecha" required>
+                <input type="date" min="2000-01-01" max="2100-12-31" value={fecha} onChange={(event) => setFecha(event.currentTarget.value)} />
+              </Field>
             </div>
-            <label className="grid min-w-0 gap-1.5 text-sm font-medium text-neutral-800">
-              Título
-              <input type="text" autoFocus required maxLength={120} value={titulo} onChange={(event) => setTitulo(event.currentTarget.value)} className="w-full min-w-0" />
-            </label>
-            <label className="grid min-w-0 gap-1.5 text-sm font-medium text-neutral-800">
-              Evento relacionado
-              <select value={eventoId} onChange={(event) => setEventoId(event.currentTarget.value)} className="w-full min-w-0">
+            <Field label="Título" required>
+              <input type="text" autoFocus maxLength={120} value={titulo} onChange={(event) => setTitulo(event.currentTarget.value)} />
+            </Field>
+            <Field label="Evento relacionado">
+              <select value={eventoId} disabled={errorEventos} onChange={(event) => setEventoId(event.currentTarget.value)}>
                 <option value="">Sin evento</option>
                 {eventos.map((evento) => <option key={evento.id} value={evento.id}>{evento.nombre}</option>)}
               </select>
-            </label>
+            </Field>
           </fieldset>
-          {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-900" role="alert">{error}</p>}
-          <div className="flex flex-wrap justify-end gap-2 border-t border-neutral-100 pt-4">
-            <button type="button" onClick={() => dialogo.current?.close()} disabled={guardando} className="btn btn-secondary px-4">Cancelar</button>
-            <button type="submit" disabled={guardando} className="btn btn-primary px-4">{guardando ? "Guardando…" : "Guardar"}</button>
-          </div>
+          {errorEventos && <Alert tone="danger">No se pudo cargar la lista de eventos para vincular.</Alert>}
+          {error && <Alert tone="danger">{error}</Alert>}
         </form>
-      </dialog>
+      </Dialog>
     </>
   );
 }
@@ -197,7 +190,7 @@ export function FilaAgendaProgramada({ tarea }: { tarea: TareaAgendaProgramada }
           </label>
         )}
       </div>
-      {error && <p role="alert" className="mt-1 pl-4 text-xs text-rose-800">{error}</p>}
+      {error && <Alert tone="danger" className="mt-2">{error}</Alert>}
     </li>
   );
 }

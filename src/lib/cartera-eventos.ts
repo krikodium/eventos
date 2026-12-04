@@ -1,7 +1,12 @@
-import { prisma } from "./prisma";
+import { Prisma } from "@prisma/client";
 import { ROL_MOVIMIENTO } from "./pagos-proveedor-utils";
 import { cajaSentidoEsEgreso } from "./caja-chica-pesos";
-import { metodoPagoValido } from "./metodos-pago";
+import { metodoPagoValido, monedaMovimientoRegistrado } from "./metodos-pago";
+import { CERO, decimalEvento, equivalenteCobro, MONEDAS_EVENTO } from "./detalle-evento";
+import { fechaArgentina } from "./fechas";
+import type { Moneda } from "./montos-input";
+import type { TotalesDTO } from "./presupuestos/totales";
+import type { PresupuestoVigente } from "./presupuestos/vigente";
 
 type EventoBaseCartera = {
   id: string;
@@ -11,7 +16,7 @@ type EventoBaseCartera = {
   fecha: Date;
   estado: string;
   tipo: string;
-  presupuestoTotal: number | null;
+  presupuestoTotal?: number | null;
   tipoCambioUsd: number | null;
 };
 
@@ -30,9 +35,17 @@ export type DatosCartera = {
   proveedores: MovimientoCartera[];
   utileros: CostoUtileroCartera[];
   cajaChica: MovimientoCajaCartera[];
+  presupuestos?: ReadonlyMap<string, Pick<PresupuestoVigente, "totales" | "pendienteConversion">> | null;
 };
 
-/** Estado financiero de un evento expresado íntegramente en ARS. */
+type Cobranza = {
+  presupuesto: TotalesDTO | null;
+  pendienteConversion: boolean;
+  cobrado: TotalesDTO;
+  porCobrar: TotalesDTO | null;
+};
+
+/** Flujo en ARS y cobranza nominal por moneda. */
 export type EventoCartera = {
   id: string;
   nombre: string;
@@ -42,6 +55,8 @@ export type EventoCartera = {
   estado: string;
   tipo: string;
   tipoCambioUsd: number | null;
+  cobranza?: Cobranza;
+  /** Campos de compatibilidad para lecturas históricas expresadas en ARS. */
   presupuesto: number;
   cobrado: number;
   /** null cuando hay movimientos USD que todavía no se pueden convertir. */
@@ -78,8 +93,8 @@ function arsDesdeCentavos(centavos: number): number {
   return centavos / 100;
 }
 
-function centavosArs(monto: number): number {
-  const centavos = Math.round(monto * 100);
+function centavosArs(monto: number | string): number {
+  const centavos = decimalEvento(monto).mul(100).toNumber();
   if (!Number.isFinite(centavos) || !Number.isSafeInteger(centavos)) {
     throw new Error("Monto fuera del rango seguro de centavos ARS");
   }
@@ -113,9 +128,6 @@ export function restarImportesArsSeguro(minuendo: number, sustraendo: number): n
   );
 }
 
-const tcUsable = (tc: number | null | undefined): tc is number =>
-  typeof tc === "number" && Number.isFinite(tc) && tc > 0;
-
 /**
  * Convierte cada movimiento a centavos ARS antes de sumar.
  *
@@ -137,14 +149,12 @@ export function sumarMovimientosEnArs(
     if (!Number.isFinite(movimiento.monto) || movimiento.monto <= 0) {
       throw new Error("Monto inválido en un movimiento de cartera");
     }
-    const esUsd = movimiento.metodoPago.endsWith("_USD");
-    const tc = tcUsable(movimiento.tipoCambio) ? movimiento.tipoCambio : tipoCambioUsd;
-    if (esUsd && !tcUsable(tc)) {
+    const montoArs = equivalenteCobro(movimiento.monto, movimiento.metodoPago, movimiento.tipoCambio, tipoCambioUsd);
+    if (montoArs === null) {
       movimientosUsdSinTipoCambio++;
       continue;
     }
-    const montoArs = esUsd ? movimiento.monto * (tc as number) : movimiento.monto;
-    totalCentavos = sumarCentavosSeguro(totalCentavos, centavosArs(montoArs));
+    totalCentavos = sumarCentavosSeguro(totalCentavos, centavosArs(montoArs.toString()));
   }
 
   return { totalArs: arsDesdeCentavos(totalCentavos), movimientosUsdSinTipoCambio };
@@ -162,6 +172,25 @@ export function montoMovimientoEnArs(
   return r.movimientosUsdSinTipoCambio > 0 ? null : r.totalArs;
 }
 
+function calcularCobranza(
+  ingresos: MovimientoCartera[],
+  vigente: Pick<PresupuestoVigente, "totales" | "pendienteConversion"> | undefined
+): Cobranza {
+  const cobros = { ARS: CERO, USD: CERO };
+  for (const ingreso of ingresos) {
+    const moneda = monedaMovimientoRegistrado(ingreso.metodoPago);
+    if (moneda) cobros[moneda] = cobros[moneda].add(decimalEvento(ingreso.monto));
+  }
+  const presupuesto = vigente && !vigente.pendienteConversion ? vigente.totales : null;
+  const saldo = (moneda: Moneda) => Prisma.Decimal.max(decimalEvento(presupuesto?.[moneda] ?? "0").sub(cobros[moneda]), 0).toFixed(2);
+  return {
+    presupuesto,
+    pendienteConversion: vigente?.pendienteConversion ?? false,
+    cobrado: { ARS: cobros.ARS.toFixed(2), USD: cobros.USD.toFixed(2) },
+    porCobrar: presupuesto ? { ARS: saldo("ARS"), USD: saldo("USD") } : null,
+  };
+}
+
 /** Arma la lectura en memoria; queda separada del acceso a BD para poder verificarla. */
 export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
   const ingresosPorEvento = agruparPorEvento(datos.ingresos);
@@ -170,8 +199,10 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
   const cajaPorEvento = agruparPorEvento(datos.cajaChica);
 
   return datos.eventos.map((evento) => {
+    const cobros = ingresosPorEvento.get(evento.id) ?? [];
+    const cobranza = datos.presupuestos ? calcularCobranza(cobros, datos.presupuestos.get(evento.id)) : undefined;
     const ingresos = sumarMovimientosEnArs(
-      ingresosPorEvento.get(evento.id) ?? [],
+      cobros,
       evento.tipoCambioUsd
     );
     const proveedores = sumarMovimientosEnArs(
@@ -187,7 +218,8 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
       0
     );
 
-    const presupuesto = arsDesdeCentavos(centavosArs(evento.presupuestoTotal ?? 0));
+    const lecturaHistorica = datos.presupuestos === undefined;
+    const presupuesto = lecturaHistorica ? arsDesdeCentavos(centavosArs(evento.presupuestoTotal ?? 0)) : 0;
     const utileros = arsDesdeCentavos(utilerosCentavos);
     const egresos = arsDesdeCentavos(
       sumarCentavosSeguro(
@@ -201,7 +233,7 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
       proveedores.movimientosUsdSinTipoCambio +
       caja.movimientosUsdSinTipoCambio;
     const conversionCompleta = movimientosUsdSinTipoCambio === 0;
-    const porCobrar = conversionCompleta
+    const porCobrar = lecturaHistorica && conversionCompleta
       ? Math.max(
           0,
           arsDesdeCentavos(
@@ -219,6 +251,7 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
       estado: evento.estado,
       tipo: evento.tipo,
       tipoCambioUsd: evento.tipoCambioUsd,
+      cobranza,
       presupuesto,
       cobrado: ingresos.totalArs,
       porCobrar,
@@ -244,11 +277,9 @@ export function construirCarteraEventos(datos: DatosCartera): EventoCartera[] {
   });
 }
 
-/**
- * Cartera completa. Todas las consultas son compatibles con SQLite y los
- * errores se propagan: un fallo nunca se transforma silenciosamente en $0.
- */
-async function cargarDatosCarteraDesdePrisma(): Promise<DatosCartera> {
+/** Los errores de una consulta se propagan para evitar mostrar importes parciales. */
+async function cargarDatosCarteraDesdePrisma(verMontosPresupuesto: boolean): Promise<DatosCartera> {
+  const { prisma } = await import("./prisma");
   const [eventos, ingresos, proveedores, utileros, cajaChica] = await Promise.all([
     prisma.evento.findMany({
       orderBy: { fecha: "desc" },
@@ -260,7 +291,6 @@ async function cargarDatosCarteraDesdePrisma(): Promise<DatosCartera> {
         fecha: true,
         estado: true,
         tipo: true,
-        presupuestoTotal: true,
         tipoCambioUsd: true,
       },
     }),
@@ -277,8 +307,12 @@ async function cargarDatosCarteraDesdePrisma(): Promise<DatosCartera> {
     }),
   ]);
 
+  const presupuestos = verMontosPresupuesto
+    ? await (await import("./presupuestos/vigente")).presupuestosVigentesPorEvento(eventos.map(evento => evento.id))
+    : null;
   return {
     eventos,
+    presupuestos,
     ingresos,
     proveedores,
     utileros: utileros.map((fila) => ({ eventoId: fila.eventoId, total: fila._sum.monto ?? 0 })),
@@ -287,9 +321,30 @@ async function cargarDatosCarteraDesdePrisma(): Promise<DatosCartera> {
 }
 
 export async function fetchCarteraEventos(
-  cargarDatos: () => Promise<DatosCartera> = cargarDatosCarteraDesdePrisma
+  origen: { verMontosPresupuesto: boolean } | (() => Promise<DatosCartera>)
 ): Promise<EventoCartera[]> {
-  return construirCarteraEventos(await cargarDatos());
+  const datos = typeof origen === "function" ? await origen() : await cargarDatosCarteraDesdePrisma(origen.verMontosPresupuesto);
+  return construirCarteraEventos(datos);
+}
+
+export function resumenCobranza(eventos: EventoCartera[]) {
+  const filas = eventos.flatMap(evento => evento.cobranza ? [evento.cobranza] : []);
+  const total = (campo: "presupuesto" | "cobrado" | "porCobrar", moneda: Moneda) =>
+    filas.reduce((suma, fila) => suma.add(fila[campo]?.[moneda] ?? "0"), CERO).toFixed(2);
+  const porMoneda = (campo: "presupuesto" | "cobrado" | "porCobrar"): TotalesDTO =>
+    ({ ARS: total(campo, "ARS"), USD: total(campo, "USD") });
+  const presupuesto = porMoneda("presupuesto");
+  const porCobrar = porMoneda("porCobrar");
+  const avance = (moneda: Moneda) => avanceCobranza(presupuesto[moneda], porCobrar[moneda]);
+  return {
+    presupuesto, porCobrar, cobrado: porMoneda("cobrado"), avance: { ARS: avance("ARS"), USD: avance("USD") },
+    presupuestosPendientes: filas.filter(fila => fila.pendienteConversion).length,
+  };
+}
+
+export function avanceCobranza(presupuesto: string | undefined, saldo: string | undefined): number | null {
+  const total = decimalEvento(presupuesto ?? "0");
+  return total.gt(0) ? total.sub(saldo ?? "0").div(total).mul(100).toNumber() : null;
 }
 
 /** Totales comparables: excluye por completo eventos cuya conversión está pendiente. */
@@ -351,6 +406,7 @@ export type FiltrosCartera = {
   cobranza: "todos" | "saldo" | "saldados" | "sin-presupuesto";
   periodo: "todos" | "mes" | "proximos" | "pasados";
   orden: "fecha" | "porCobrar" | "avance";
+  monedaOrden?: Moneda;
 };
 
 export function filtrarCartera(
@@ -359,9 +415,8 @@ export function filtrarCartera(
   hoy: Date = new Date()
 ): EventoCartera[] {
   const q = filtros.busqueda.trim().toLocaleLowerCase("es");
-  const inicioDia = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
-  const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-  const finMes = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0, 23, 59, 59);
+  const dia = fechaArgentina(hoy);
+  const mes = dia.slice(0, 7);
 
   const lista = eventos.filter((evento) => {
     if (q) {
@@ -373,30 +428,38 @@ export function filtrarCartera(
     if (filtros.estado !== "todos" && evento.estado !== filtros.estado) return false;
     if (filtros.tipo !== "todos" && evento.tipo !== filtros.tipo) return false;
 
-    if (
-      filtros.cobranza === "saldo" &&
-      !(evento.presupuesto > 0 && evento.porCobrar !== null && evento.porCobrar > 0)
-    )
-      return false;
-    if (
-      filtros.cobranza === "saldados" &&
-      !(evento.presupuesto > 0 && evento.porCobrar === 0)
-    )
-      return false;
-    if (filtros.cobranza === "sin-presupuesto" && evento.presupuesto > 0) return false;
+    const c = evento.cobranza;
+    const conPresupuesto = c
+      ? MONEDAS_EVENTO.some(moneda => decimalEvento(c.presupuesto?.[moneda] ?? "0").gt(0))
+      : evento.presupuesto > 0;
+    const tieneSaldo = c
+      ? MONEDAS_EVENTO.some(moneda => decimalEvento(c.porCobrar?.[moneda] ?? "0").gt(0))
+      : evento.porCobrar !== null && evento.porCobrar > 0;
+    if (filtros.cobranza === "saldo" && !tieneSaldo) return false;
+    if (filtros.cobranza === "saldados" && !(conPresupuesto && !tieneSaldo && (c || evento.porCobrar === 0))) return false;
+    if (filtros.cobranza === "sin-presupuesto" && (conPresupuesto || c?.pendienteConversion)) return false;
 
     if (filtros.periodo !== "todos") {
-      const fecha = new Date(evento.fecha);
-      if (filtros.periodo === "mes" && (fecha < inicioMes || fecha > finMes)) return false;
-      if (filtros.periodo === "proximos" && fecha < inicioDia) return false;
-      if (filtros.periodo === "pasados" && fecha >= inicioDia) return false;
+      const fecha = fechaArgentina(new Date(evento.fecha));
+      if (filtros.periodo === "mes" && !fecha.startsWith(mes)) return false;
+      if (filtros.periodo === "proximos" && fecha < dia) return false;
+      if (filtros.periodo === "pasados" && fecha >= dia) return false;
     }
     return true;
   });
 
   return lista.sort((a, b) => {
-    if (filtros.orden === "porCobrar") return (b.porCobrar ?? -1) - (a.porCobrar ?? -1);
-    if (filtros.orden === "avance") return (a.avance ?? 999) - (b.avance ?? 999);
+    const moneda = filtros.monedaOrden ?? "ARS";
+    if (filtros.orden === "porCobrar") {
+      const saldo = (e: EventoCartera) => decimalEvento(e.cobranza ? e.cobranza.porCobrar?.[moneda] ?? "-1" : e.porCobrar ?? -1);
+      return saldo(b).cmp(saldo(a));
+    }
+    if (filtros.orden === "avance") {
+      const avance = (e: EventoCartera) => e.cobranza
+        ? avanceCobranza(e.cobranza.presupuesto?.[moneda], e.cobranza.porCobrar?.[moneda])
+        : e.avance;
+      return (avance(a) ?? 999) - (avance(b) ?? 999);
+    }
     return new Date(b.fecha).getTime() - new Date(a.fecha).getTime();
   });
 }
