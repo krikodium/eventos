@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { SectionHeading } from "@/components/layout/section-heading";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field } from "@/components/ui/field";
 import type { AgendaEvento, SaldoProveedor } from "@/lib/agenda-proveedores";
 
 const FILTROS = [
@@ -16,7 +21,6 @@ const FILTROS = [
 const MONEDAS = ["ARS", "USD"] as const;
 const CERO = BigInt(0);
 const POR_PAGINA = 12;
-const COLS = "lg:grid-cols-[minmax(0,1.65fr)_minmax(0,0.9fr)_repeat(3,minmax(0,0.8fr))_6.5rem]";
 const ordenarTexto = new Intl.Collator("es-AR", { sensitivity: "base", numeric: true });
 
 type Filtro = typeof FILTROS[number]["id"];
@@ -66,75 +70,68 @@ function estadoFecha(saldo: SaldoProveedor) {
   return { texto: "Por vencer", estilo: "text-neutral-600" };
 }
 
-function Numero({ etiqueta, valor, moneda, className, destacado = false, excedente }: {
-  etiqueta: string; valor: string; moneda: Moneda; className: string; destacado?: boolean; excedente?: string;
-}) {
-  return (
-    <div className={`min-w-0 lg:text-right ${className}`}>
-      <span className="block text-xs text-neutral-600 lg:sr-only">{etiqueta}</span>
-      <span className={`block tabular-nums [overflow-wrap:anywhere] ${destacado ? "font-semibold text-neutral-950" : "text-neutral-700"}`}>
-        {importeSaldo(valor, moneda)}
-      </span>
-      {excedente && excedente !== "0.00" && (
-        <span className="mt-0.5 block text-xs text-neutral-600 [overflow-wrap:anywhere]">
-          Excedente {importeSaldo(excedente, moneda)}
-        </span>
-      )}
-    </div>
-  );
-}
-
 function CotizacionFila({ fila, puedeEditar, puedePagar }: {
   fila: FilaAgenda; puedeEditar: boolean; puedePagar: boolean;
 }) {
   const { saldo, evento } = fila;
   const estado = estadoFecha(saldo);
-  const esPendiente = saldo.pendiente !== "0.00";
   const paginaPagos = `/eventos/${evento.id}?s=pagos`;
+  const puedeRegistrar = puedePagar && saldo.pendiente !== "0.00" && sumarImporte(CERO, saldo.pendiente) !== null;
+  const importes = [
+    { label: "Acordado", monto: saldo.acordado },
+    { label: "Pagado vinculado", monto: saldo.pagado },
+    { label: "Pendiente", monto: saldo.pendiente },
+  ];
+
   return (
-    <li className={`grid min-w-0 grid-cols-2 items-start gap-x-4 gap-y-3 px-4 py-4 text-sm sm:px-5 ${COLS}`}>
-      <div className="order-1 col-span-2 min-w-0 lg:order-none lg:col-span-1">
-        <p className="font-semibold text-neutral-950 [overflow-wrap:anywhere]">{saldo.proveedor}</p>
-        <p className="mt-0.5 text-xs text-neutral-600 [overflow-wrap:anywhere]">{saldo.concepto || saldo.rubro}</p>
-        <Link href={`${paginaPagos}#cotizacion-${saldo.id}`} prefetch={false} className="mt-1 inline-block rounded text-xs font-medium text-accent-700 [overflow-wrap:anywhere] hover:underline">
-          {evento.nombre}
+    <li className="grid min-w-0 items-start gap-x-5 gap-y-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-neutral-950 [overflow-wrap:anywhere]">{saldo.proveedor}</p>
+        <p className="text-xs text-neutral-600 [overflow-wrap:anywhere]">{saldo.concepto || saldo.rubro}</p>
+        <Button href={`${paginaPagos}#cotizacion-${saldo.id}`} prefetch={false} variant="ghost"
+          className="mt-1 max-w-full px-0 text-left">
+          <span className="whitespace-normal [overflow-wrap:anywhere]">{evento.nombre}</span>
           <span className="sr-only">, cotización de {saldo.proveedor}</span>
-        </Link>
+        </Button>
       </div>
-      <div className="order-3 min-w-0 lg:order-none">
-        <span className="block text-xs text-neutral-600 lg:sr-only">Vencimiento</span>
-        {saldo.vencimiento && (
-          <time dateTime={saldo.vencimiento} className="block tabular-nums text-neutral-800">
-            {fechaCorta(saldo.vencimiento)}
-          </time>
-        )}
-        <p className={`text-xs font-medium ${estado.estilo}`}>{estado.texto}</p>
+      <dl className="min-w-0 divide-y divide-border-subtle border-t border-border-subtle text-sm lg:border-t-0">
+        {importes.map(({ label, monto }) => (
+          <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-2 py-2 first:lg:pt-0">
+            <dt className="text-neutral-600">{label}</dt>
+            <dd className={`text-right tabular-nums [overflow-wrap:anywhere] ${label === "Pendiente" ? "font-semibold text-neutral-950" : "text-neutral-700"}`}>
+              {importeSaldo(monto, saldo.moneda)}
+              {label === "Pagado vinculado" && saldo.excedente !== "0.00" && <span className="block text-xs text-neutral-600">
+                Excedente {importeSaldo(saldo.excedente, saldo.moneda)}
+              </span>}
+            </dd>
+          </div>
+        ))}
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-2 py-2">
+          <dt className="text-neutral-600">Vencimiento</dt>
+          <dd className="text-right">
+            {saldo.vencimiento && <time dateTime={saldo.vencimiento} className="block tabular-nums text-neutral-800">
+              {fechaCorta(saldo.vencimiento)}
+            </time>}
+            <span className={`text-xs font-medium ${estado.estilo}`}>{estado.texto}</span>
+          </dd>
+        </div>
+      </dl>
+      {(puedeEditar || puedeRegistrar) && <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 lg:col-start-2">
         {puedeEditar && (
-          <details className="mt-1.5">
-            <summary className="w-fit cursor-pointer rounded text-xs font-medium text-accent-700 hover:underline">
+          <details className="min-w-0">
+            <summary className="min-h-11 w-fit cursor-pointer rounded px-1 py-3 text-sm font-medium text-accent-700 hover:underline">
               {saldo.vencimiento ? "Cambiar fecha" : "Fijar fecha"}
               <span className="sr-only"> de {saldo.proveedor}, {evento.nombre}</span>
             </summary>
-            <div className="mt-2">
-              <Vencimiento key={`${saldo.id}-${saldo.vencimiento}`} saldo={saldo} puedeEditar />
-            </div>
+            <Vencimiento key={`${saldo.id}-${saldo.vencimiento}`} saldo={saldo} puedeEditar />
           </details>
         )}
-      </div>
-      <Numero etiqueta="Acordado" valor={saldo.acordado} moneda={saldo.moneda} className="order-4 lg:order-none" />
-      <Numero etiqueta="Pagado vinculado" valor={saldo.pagado} moneda={saldo.moneda} className="order-5 lg:order-none" excedente={saldo.excedente} />
-      <Numero etiqueta="Pendiente" valor={saldo.pendiente} moneda={saldo.moneda} className="order-2 lg:order-none" destacado />
-      {puedePagar && (
-        <div className="order-6 col-span-2 lg:order-none lg:col-span-1 lg:text-right">
-          {esPendiente && sumarImporte(CERO, saldo.pendiente) !== null && <Link
-            href={`${paginaPagos}&compromiso=${saldo.id}#registrar-movimiento`}
-            prefetch={false}
-            className="inline-flex min-h-9 items-center rounded-md border border-neutral-200 px-2.5 text-xs font-semibold whitespace-nowrap text-accent-800 hover:bg-accent-50"
-          >
+        {puedeRegistrar && (
+          <Button href={`${paginaPagos}&compromiso=${saldo.id}#registrar-movimiento`} prefetch={false} variant="secondary" className="ml-auto">
             Registrar pago<span className="sr-only"> de {saldo.proveedor}, {evento.nombre}</span>
-          </Link>}
-        </div>
-      )}
+          </Button>
+        )}
+      </div>}
     </li>
   );
 }
@@ -152,25 +149,25 @@ function PagosSinVincular({ eventos }: { eventos: AgendaEvento[] }) {
   }
 
   return (
-    <details className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-sm">
-      <summary className="cursor-pointer rounded font-semibold text-amber-950">
+    <details className="border-t border-border-subtle text-sm">
+      <summary className="min-h-11 cursor-pointer rounded py-3 font-semibold text-neutral-800">
         Pagos sin vincular
         {MONEDAS.filter(moneda => acumulado[moneda] !== CERO).map(moneda => (
-          <span key={moneda} className="ml-2 inline-block font-medium tabular-nums text-amber-950">
+          <span key={moneda} className="ml-2 inline-block font-medium tabular-nums text-neutral-700">
             {importe(acumulado[moneda], moneda)}
           </span>
         ))}
       </summary>
-      <p className="mt-2 text-xs leading-relaxed text-amber-950">
-        Pagos registrados en todos los eventos que todavía no descuentan el saldo de una cotización. Abrí el historial del evento para revisarlos.
+      <p className="mt-2 text-xs leading-relaxed text-neutral-700">
+        Pagos registrados en los eventos de la agenda que todavía no descuentan el saldo de una cotización. Abrí el historial del evento para revisarlos.
       </p>
-      <ul className="mt-2 divide-y divide-amber-200">
+      <ul className="mt-2 divide-y divide-border-subtle">
         {filas.map(({ evento, totales }) => (
           <li key={evento.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2 text-xs">
-            <Link href={`/eventos/${evento.id}?s=pagos`} prefetch={false} className="rounded font-semibold text-amber-950 underline">
+            <Link href={`/eventos/${evento.id}?s=pagos`} prefetch={false} className="rounded font-semibold text-neutral-700 underline">
               {evento.nombre}
             </Link>
-            <span className="tabular-nums text-amber-950">
+            <span className="tabular-nums text-neutral-700">
               {totales.map(t => importeSaldo(t.sinImputar, t.moneda)).join(" · ")}
             </span>
           </li>
@@ -217,72 +214,51 @@ export function AgendaProveedores({ eventos, puedeEditar, puedePagar }: {
   }
 
   return (
-    <section id="pagos-proveedores" aria-labelledby="titulo-agenda-proveedores"
-      className="scroll-mt-[calc(var(--app-header-h)+0.5rem)] overflow-hidden rounded-xl border border-neutral-200 bg-white lg:scroll-mt-4">
-      <header className="px-4 py-4 sm:px-5">
-        <h2 id="titulo-agenda-proveedores" className="text-lg font-semibold text-neutral-950">Pagos a proveedores</h2>
-        <p className="mt-1 text-sm text-neutral-600">Revisá el saldo y la fecha límite de cada cotización.</p>
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Estado del pago">
-            {FILTROS.map(opcion => (
-              <button key={opcion.id} type="button" aria-pressed={filtro === opcion.id}
-                className={`chip min-h-9 px-2.5 ${filtro === opcion.id ? "is-active" : ""}`}
-                onClick={() => elegirFiltro(opcion.id)}
-              >
-                {opcion.label}
-              </button>
-            ))}
+    <section id="pagos-proveedores" className="scroll-mt-[calc(var(--app-header-h)+1rem)]">
+      <SectionHeading className="mb-3" title="Pagos a proveedores"
+        description="Cotizaciones de eventos de los últimos tres meses y los próximos seis, más los vencimientos del mes del calendario." />
+      <div className="surface">
+        <div className="space-y-4 px-4 py-4 sm:px-5">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <Field label="Estado del pago">
+              <select value={filtro} onChange={e => elegirFiltro(e.target.value as Filtro)}>
+                {FILTROS.map(opcion => <option key={opcion.id} value={opcion.id}>{opcion.label}</option>)}
+              </select>
+            </Field>
+            <Field label="Buscar cotización">
+              <input type="search" placeholder="Proveedor, evento o concepto" value={busqueda}
+                onChange={e => { setBusqueda(e.target.value); setPagina(0); }} />
+            </Field>
           </div>
-          <input
-            type="search" aria-label="Buscar proveedor, evento o concepto"
-            placeholder="Buscar proveedor, evento o concepto…"
-            value={busqueda}
-            onChange={e => { setBusqueda(e.target.value); setPagina(0); }}
-            className="h-9 min-w-0 flex-1 basis-56 rounded-md border border-neutral-300 px-3 text-sm sm:ml-auto sm:max-w-xs"
-          />
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-lg bg-neutral-50 px-3.5 py-2.5">
-          <p className="text-sm font-medium text-neutral-700">Saldo pendiente de la selección</p>
-          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <dl className="divide-y divide-border-subtle border-t border-border-subtle text-sm">
             {MONEDAS.map(moneda => (
-              <div key={moneda} className="flex flex-wrap items-baseline gap-x-1.5">
-                <dt className="text-xs font-medium text-neutral-600">{moneda}</dt>
-                <dd className="font-semibold tabular-nums text-neutral-950">{importe(saldos[moneda], moneda)}</dd>
+              <div key={moneda} className="flex flex-wrap justify-between gap-2 py-2">
+                <dt className="text-neutral-600">Saldo pendiente en {moneda}</dt>
+                <dd className="font-semibold tabular-nums [overflow-wrap:anywhere]">{importe(saldos[moneda], moneda)}</dd>
               </div>
             ))}
           </dl>
-        </div>
-        <div className="mt-2.5 space-y-2">
           <PagosSinVincular eventos={eventos} />
-          {sinMoneda > 0 && <p className="text-xs text-amber-900">Hay {sinMoneda} {sinMoneda === 1 ? "registro" : "registros"} con un medio de pago inválido fuera de los totales.</p>}
+          {sinMoneda > 0 && <Alert tone="warning">
+            Hay {sinMoneda} {sinMoneda === 1 ? "registro" : "registros"} con un medio de pago inválido fuera de los totales.
+          </Alert>}
         </div>
-      </header>
-
-      {visibles.length > 0 ? (
-        <>
-          <div aria-hidden="true" className={`hidden items-center gap-x-4 border-y border-neutral-200 bg-neutral-50 px-5 py-2.5 text-xs font-semibold text-neutral-600 lg:grid ${COLS}`}>
-            <span>Proveedor / evento</span><span>Vencimiento</span><span className="text-right">Acordado</span>
-            <span className="text-right">Pagado vinculado</span><span className="text-right">Pendiente</span>
-            <span className="text-center">{puedePagar ? "Acción" : ""}</span>
-          </div>
-          <ul aria-label="Cotizaciones a proveedores" className="divide-y divide-neutral-200 border-t border-neutral-200 lg:border-t-0">
-            {visibles.map(fila => <CotizacionFila key={fila.saldo.id} fila={fila} puedeEditar={puedeEditar} puedePagar={puedePagar} />)}
-          </ul>
-          <footer className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t border-neutral-200 px-4 py-2 sm:px-5">
-            <p role="status" className="text-xs text-neutral-600">{textoCantidad}</p>
-            {ultimaPagina > 0 && <nav aria-label="Páginas de cotizaciones" className="flex gap-2">
-              <button type="button" className="btn btn-sm btn-secondary" disabled={paginaVisible === 0}
-                onClick={() => setPagina(paginaVisible - 1)}>Anterior</button>
-              <button type="button" className="btn btn-sm btn-secondary" disabled={paginaVisible === ultimaPagina}
-                onClick={() => setPagina(paginaVisible + 1)}>Siguiente</button>
-            </nav>}
-          </footer>
-        </>
-      ) : (
-        <p role="status" className="border-t border-neutral-200 px-5 py-7 text-center text-sm text-neutral-600">
-          {termino || filtro !== "pendientes" ? "No hay cotizaciones para esa búsqueda o filtro." : "No hay cotizaciones pendientes."}
-        </p>
-      )}
+        {visibles.length > 0 ? (
+          <>
+            <ul aria-label="Cotizaciones a proveedores" className="divide-y divide-border-subtle border-t border-border-subtle">
+              {visibles.map(fila => <CotizacionFila key={fila.saldo.id} fila={fila} puedeEditar={puedeEditar} puedePagar={puedePagar} />)}
+            </ul>
+            <footer className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-2 sm:px-5">
+              <p role="status" className="text-xs text-neutral-600">{textoCantidad}</p>
+              {ultimaPagina > 0 && <nav aria-label="Páginas de cotizaciones" className="flex gap-2">
+                <Button variant="secondary" disabled={paginaVisible === 0} onClick={() => setPagina(paginaVisible - 1)}>Anterior</Button>
+                <Button variant="secondary" disabled={paginaVisible === ultimaPagina} onClick={() => setPagina(paginaVisible + 1)}>Siguiente</Button>
+              </nav>}
+            </footer>
+          </>
+        ) : <EmptyState compact className="border-t border-border-subtle"
+          title={termino || filtro !== "pendientes" ? "Sin cotizaciones para este filtro" : "Sin cotizaciones pendientes"} />}
+      </div>
     </section>
   );
 }
@@ -314,14 +290,13 @@ export function Vencimiento({ saldo, puedeEditar }: { saldo: SaldoProveedor; pue
 
   if (!puedeEditar) return <p className="text-xs text-neutral-600">Fecha límite {saldo.vencimiento ? fechaCorta(saldo.vencimiento) : "sin definir"}</p>;
   return (
-    <form onSubmit={guardar} className="flex flex-wrap items-center gap-2 text-xs">
-      <label htmlFor={`venc-${saldo.id}`} className="text-neutral-600">Fecha límite</label>
-      <input id={`venc-${saldo.id}`} type="date" min="2000-01-01" max="2100-12-31" value={fecha}
-        onChange={e => setFecha(e.target.value)} className="w-full min-w-0 max-w-36 rounded border border-neutral-300 px-2 py-1" />
-      {fecha !== (saldo.vencimiento ?? "") && <button disabled={guardando} className="rounded font-semibold text-accent-700 disabled:opacity-50">
-        {guardando ? "Guardando…" : "Guardar"}
-      </button>}
-      {error && <p role="alert" className="w-full text-rose-700">{error}</p>}
+    <form onSubmit={guardar} className="space-y-2">
+      <Field label="Fecha límite" className="max-w-44">
+        <input type="date" min="2000-01-01" max="2100-12-31" value={fecha} disabled={guardando}
+          onChange={e => setFecha(e.target.value)} />
+      </Field>
+      {fecha !== (saldo.vencimiento ?? "") && <Button type="submit" loading={guardando}>Guardar fecha</Button>}
+      {error && <Alert tone="danger">{error}</Alert>}
     </form>
   );
 }

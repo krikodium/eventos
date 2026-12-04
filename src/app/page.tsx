@@ -5,16 +5,26 @@ import type { Session } from "next-auth";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { columnasTareas, desplazarFecha, fechaJornadaUtilero } from "@/lib/agenda-utileros";
-import { agendaEvento, fechaArgentina, type AgendaEvento } from "@/lib/agenda-proveedores";
+import { agendaEvento, type AgendaEvento } from "@/lib/agenda-proveedores";
 import { esTipoTareaAgenda, puedeEditarTareaAgenda, puedeProgramarPago } from "@/lib/agenda-tareas";
+import { fechaArgentina } from "@/lib/fechas";
+import { presupuestosVigentesPorEvento, type PresupuestoVigente } from "@/lib/presupuestos/vigente";
 import { TIPO_TAREA } from "@/lib/estados";
-import { Navbar } from "@/components/layout/navbar";
+import { ROL_COMPROMISO } from "@/lib/pagos-proveedor-utils";
+import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
+import { SectionHeading } from "@/components/layout/section-heading";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { KpiBand } from "@/components/ui/kpi-band";
 import { EstadoEventoBadge } from "@/components/ui/estado-badge";
 import { CalendarioEventos, type EventoCalendario, type TareaCalendario, type TareaAgendaProgramada } from "@/components/dashboard/calendario-eventos";
 import { AgendaProveedores } from "@/components/dashboard/agenda-proveedores";
+import { ImportesPorMoneda } from "@/components/dashboard/importes-por-moneda";
 
 const zonaHoraria = "America/Argentina/Buenos_Aires";
-const fechaCorta = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: zonaHoraria });
+const fechaCorta = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const fechaCompleta = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: zonaHoraria });
 const horaLocal = new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: zonaHoraria });
 
@@ -40,18 +50,40 @@ function saludo(ahora: Date): string {
 }
 
 function rangoMes(mes: string) {
-  const inicio = new Date(`${mes}-01T03:00:00Z`);
+  const inicio = new Date(`${mes}-01T00:00:00Z`);
   const fin = new Date(inicio);
   fin.setUTCMonth(fin.getUTCMonth() + 1);
   return { inicio, fin };
 }
 
-async function leerAgendaProveedores(ahora: Date) {
+/** Incluye la medianoche UTC histórica y los horarios del día argentino. */
+function intervalosArgentina(inicio: Date, fin?: Date): Prisma.DateTimeFilter[] {
+  const desfaseArgentina = 3 * 60 * 60 * 1000;
+  return [
+    { equals: inicio },
+    { gte: new Date(inicio.getTime() + desfaseArgentina),
+      ...(fin ? { lt: new Date(fin.getTime() + desfaseArgentina), not: fin } : {}) },
+  ];
+}
+
+async function leerAgendaProveedores(ahora: Date, hoy: string, mes: string) {
+  const { inicio, fin } = rangoMes(mes);
+  const ventanaInicio = new Date(`${hoy.slice(0, 7)}-01T00:00:00Z`);
+  const ventanaFin = new Date(ventanaInicio);
+  ventanaInicio.setUTCMonth(ventanaInicio.getUTCMonth() - 3);
+  ventanaFin.setUTCMonth(ventanaFin.getUTCMonth() + 7);
+  const cotizacionesDelMes = { rol: ROL_COMPROMISO, OR: intervalosArgentina(inicio, fin).map(fechaVencimiento => ({ fechaVencimiento })) };
+  const pagosVisibles: Prisma.PagoProveedorWhereInput = { OR: [
+    { evento: { OR: intervalosArgentina(ventanaInicio, ventanaFin).map(fecha => ({ fecha })) } },
+    cotizacionesDelMes,
+    { compromiso: cotizacionesDelMes },
+  ] };
   const eventos = await prisma.evento.findMany({
-    where: { pagosProveedores: { some: {} } },
+    where: { pagosProveedores: { some: pagosVisibles } },
     select: {
       id: true, nombre: true, fecha: true,
       pagosProveedores: {
+        where: pagosVisibles,
         select: {
           id: true, monto: true, fecha: true, fechaVencimiento: true, concepto: true, metodoPago: true,
           rol: true, compromisoId: true, proveedorId: true, numeroFactura: true,
@@ -64,12 +96,22 @@ async function leerAgendaProveedores(ahora: Date) {
   return eventos.map(evento => agendaEvento(evento, ahora));
 }
 
+async function leerEventosParaAgenda(hoy: string) {
+  const inicio = new Date(`${hoy}T00:00:00Z`);
+  const fin = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 7, 1));
+  return prisma.evento.findMany({
+    where: { OR: intervalosArgentina(inicio, fin).map(fecha => ({ fecha })), estado: { in: ["BORRADOR", "CONFIRMADO", "EN_CURSO"] } },
+    orderBy: [{ fecha: "asc" }, { nombre: "asc" }],
+    select: { id: true, nombre: true },
+  });
+}
+
 async function leerTareasProgramadas(mes: string, usuario: UsuarioInicio, verPagos: boolean) {
   const { inicio, fin } = rangoMes(mes);
   const visibles: Prisma.AgendaTareaWhereInput[] = [{ tipo: "TAREA", creadoPorId: usuario.id }];
   if (verPagos) visibles.push({ tipo: { in: ["PREPARAR_PAGO", "PAGO_PROGRAMADO"] } });
   const registros = await prisma.agendaTarea.findMany({
-    where: { fecha: { gte: inicio, lt: fin }, OR: visibles },
+    where: { AND: [{ OR: intervalosArgentina(inicio, fin).map(fecha => ({ fecha })) }, { OR: visibles }] },
     orderBy: [{ fecha: "asc" }, { createdAt: "asc" }],
     select: { id: true, tipo: true, titulo: true, fecha: true, completadaAt: true, creadoPorId: true,
       eventoId: true, evento: { select: { nombre: true } } },
@@ -102,37 +144,40 @@ function vencimientosDelMes(agenda: AgendaEvento[], mes: string): TareaAgendaPro
   ));
 }
 
-async function leerResumen(hoy: string) {
-  const inicioHoy = new Date(`${hoy}T03:00:00Z`);
+async function leerResumen(hoy: string, verMontosPresupuesto: boolean) {
+  const inicioHoy = new Date(`${hoy}T00:00:00Z`);
   const { inicio, fin } = rangoMes(hoy.slice(0, 7));
+  const desdeHoy = { OR: intervalosArgentina(inicioHoy).map(fecha => ({ fecha })) };
   const [esteMes, proximos, activos, borradores, recientes, proximoEvento] = await Promise.all([
-    prisma.evento.count({ where: { fecha: { gte: inicio, lt: fin } } }),
-    prisma.evento.count({ where: { fecha: { gte: inicioHoy } } }),
+    prisma.evento.count({ where: { OR: intervalosArgentina(inicio, fin).map(fecha => ({ fecha })) } }),
+    prisma.evento.count({ where: desdeHoy }),
     prisma.evento.count({ where: { estado: { in: ["CONFIRMADO", "EN_CURSO"] } } }),
     prisma.evento.count({ where: { estado: "BORRADOR" } }),
     prisma.evento.findMany({ take: 6, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select: datosEvento }),
     prisma.evento.findFirst({
-      where: { fecha: { gte: inicioHoy } },
+      where: desdeHoy,
       orderBy: [{ fecha: "asc" }, { id: "asc" }],
       select: datosEvento,
     }),
   ]);
-  return { esteMes, proximos, activos, borradores, recientes, proximoEvento };
+  const vigentes = verMontosPresupuesto ? await presupuestosVigentesPorEvento(recientes.map(evento => evento.id)) : null;
+  return { esteMes, proximos, activos, borradores, recientes, proximoEvento, vigentes };
 }
 
 async function leerCalendario(mes: string, puedeVerTareas: boolean) {
   const { inicio, fin } = rangoMes(mes);
   // Incluye eventos de los meses adyacentes si su armado o desarme cae en el mes consultado.
-  const rango = puedeVerTareas ? { gte: desplazarFecha(inicio, -2), lt: desplazarFecha(fin, 3) } : { gte: inicio, lt: fin };
+  const rango = puedeVerTareas ? intervalosArgentina(desplazarFecha(inicio, -2), desplazarFecha(fin, 3)) : intervalosArgentina(inicio, fin);
+  const enRango = { OR: rango.map(fecha => ({ fecha })) };
   const [registros, grupos] = await Promise.all([
     prisma.evento.findMany({
-      where: { fecha: rango },
+      where: enRango,
       orderBy: [{ fecha: "asc" }, { id: "asc" }],
       select: { id: true, nombre: true, cliente: true, fecha: true, estado: true, diasArmado: true },
     }),
     puedeVerTareas ? prisma.diaUtilero.groupBy({
       by: ["eventoId", "tipo"],
-      where: { evento: { fecha: rango } },
+      where: { evento: enRango },
       _count: { _all: true },
     }).catch((error: unknown) => {
       console.error("[HomePage] Tareas de utileros:", error);
@@ -162,7 +207,7 @@ async function leerCalendario(mes: string, puedeVerTareas: boolean) {
     for (const asignacion of asignaciones) {
       const { tipo } = asignacion;
       const offset = offsetPorTipo.get(tipo === "ARMADO" ? "ARMADO_1" : tipo);
-      const fechaTarea = offset === undefined ? null : fechaJornadaUtilero(evento.fecha, offset).toISOString().slice(0, 10);
+      const fechaTarea = offset === undefined ? null : fechaArgentina(fechaJornadaUtilero(evento.fecha, offset));
       if (fechaTarea ? !fechaTarea.startsWith(mes) : !eventoDelMes) continue;
       tareas.push({
         eventoId: evento.id,
@@ -178,149 +223,131 @@ async function leerCalendario(mes: string, puedeVerTareas: boolean) {
 }
 
 function ResumenInicio({ esteMes, proximos, activos, borradores, proximoEvento }: Awaited<ReturnType<typeof leerResumen>>) {
-  const indicadores = [
-    { label: "Este mes", valor: esteMes },
-    { label: "Próximos", valor: proximos },
-    { label: "Activos", valor: activos },
-    { label: "Borradores", valor: borradores },
-  ];
-
   return (
-    <section aria-label="Resumen de eventos" className="grid min-w-0 overflow-hidden rounded-xl border border-border-subtle bg-surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-      <div className="min-w-0 px-4 py-4 sm:px-5">
-        <p className="text-xs font-medium text-neutral-600">Próximo evento</p>
-        {proximoEvento ? (
-          <Link href={`/eventos/${proximoEvento.id}`} className="group mt-1.5 flex min-h-11 items-center justify-between gap-3 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
-            <span className="min-w-0">
-              <span className="block break-words text-base font-semibold text-neutral-950 group-hover:text-accent-800">{proximoEvento.nombre}</span>
-              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-600">
-                <time dateTime={fechaArgentina(proximoEvento.fecha)} className="font-medium text-neutral-800">{fechaCorta.format(proximoEvento.fecha)}</time>
-                <span>{proximoEvento.cliente}</span>
-              </span>
+    <KpiBand label="Resumen de eventos" template="repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr)" items={[
+      { label: "Este mes", value: esteMes },
+      { label: "Próximos", value: proximos },
+      { label: "Activos", value: activos },
+      { label: "Borradores", value: borradores },
+      {
+        label: "Próximo evento",
+        value: proximoEvento ? (
+          <Link href={`/eventos/${proximoEvento.id}`} className="inline-flex min-h-11 flex-col justify-center text-sm hover:text-accent-700">
+            <span className="[overflow-wrap:anywhere]">{proximoEvento.nombre}</span>
+            <span className="text-xs font-normal text-neutral-600 [overflow-wrap:anywhere]">
+              {fechaCorta.format(new Date(fechaArgentina(proximoEvento.fecha)))} · {proximoEvento.cliente}
             </span>
-            <span aria-hidden="true" className="text-lg font-medium text-accent-700">→</span>
           </Link>
-        ) : (
-          <p className="mt-2 text-sm text-neutral-600">Sin próximos eventos</p>
-        )}
-      </div>
-      <dl className="grid grid-cols-2 gap-px border-t border-neutral-100 bg-neutral-100 sm:grid-cols-4 lg:border-t-0 lg:border-l">
-        {indicadores.map(({ label, valor }) => (
-          <div key={label} className="flex min-w-0 flex-col justify-center bg-white px-4 py-3 sm:px-5">
-            <dt className="text-xs font-medium text-neutral-600">{label}</dt>
-            <dd className="mt-1 text-2xl leading-none font-semibold tracking-tight tabular-nums text-neutral-950">{valor}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+        ) : <span className="text-sm">Sin próximos eventos</span>,
+      },
+    ]} />
   );
 }
 
-function EventosRecientes({ eventos }: { eventos: EventoInicio[] }) {
+function EventosRecientes({ eventos, vigentes }: {
+  eventos: EventoInicio[];
+  vigentes: Map<string, PresupuestoVigente> | null;
+}) {
   return (
-    <section aria-labelledby="titulo-eventos-recientes" className="min-w-0 rounded-xl border border-border-subtle bg-surface">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-4 py-3 sm:px-5">
-        <h2 id="titulo-eventos-recientes" className="text-base font-semibold text-neutral-950">Últimos eventos cargados</h2>
-        <Link href="/eventos" className="inline-flex min-h-9 items-center gap-1.5 rounded text-sm font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
-          Ver todos <span aria-hidden="true">→</span>
-        </Link>
+    <section>
+      <SectionHeading title="Eventos recientes" className="mb-3" actions={
+        <Button href="/eventos" variant="secondary">Ver todos</Button>
+      } />
+      <div className="surface">
+        {eventos.length === 0 ? <EmptyState compact title="Todavía no hay eventos cargados" /> : (
+          <ul className="divide-y divide-border-subtle">
+            {eventos.map((evento) => {
+              const fecha = fechaArgentina(evento.fecha);
+              const presupuesto = vigentes?.get(evento.id);
+              return (
+                <li key={evento.id}>
+                  <Link href={`/eventos/${evento.id}`} className="grid min-h-14 items-center gap-x-4 gap-y-2 rounded-md px-4 py-3 hover:bg-neutral-50 focus-visible:-outline-offset-2 sm:grid-cols-[minmax(0,1.5fr)_auto_minmax(0,1fr)_auto] sm:px-5">
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-neutral-950 [overflow-wrap:anywhere]">{evento.nombre}</span>
+                      <span className="block text-xs text-neutral-600 [overflow-wrap:anywhere]">{evento.cliente}{evento.organizadora ? ` · ${evento.organizadora}` : ""}</span>
+                    </span>
+                    <time dateTime={fecha} className="text-xs font-medium tabular-nums text-neutral-700">{fechaCorta.format(new Date(fecha))}</time>
+                    <span className="text-xs text-neutral-700">
+                      {presupuesto && <>
+                        <span className="sr-only">Presupuesto vigente</span>
+                        {presupuesto.pendienteConversion ? "Presupuesto pendiente de conversión" : <ImportesPorMoneda importes={presupuesto.totales} />}
+                      </>}
+                    </span>
+                    <span><EstadoEventoBadge estado={evento.estado} /></span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-      {eventos.length === 0 ? (
-        <p className="px-5 py-7 text-sm text-neutral-600">Todavía no hay eventos cargados.</p>
-      ) : (
-        <ul className="divide-y divide-neutral-100">
-          {eventos.map((evento) => (
-            <li key={evento.id}>
-              <Link href={`/eventos/${evento.id}`} className="group flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-4 py-3 hover:bg-accent-50/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-600 sm:px-5">
-                <span className="min-w-[9rem] flex-1">
-                  <span className="block break-words text-sm font-semibold text-neutral-950 group-hover:text-accent-800">{evento.nombre}</span>
-                  <span className="mt-1 block break-words text-xs text-neutral-600">{evento.cliente}{evento.organizadora ? ` · ${evento.organizadora}` : ""}</span>
-                </span>
-                <time dateTime={fechaArgentina(evento.fecha)} className="text-xs font-medium tabular-nums text-neutral-700 sm:min-w-24">
-                  {fechaCorta.format(evento.fecha)}
-                </time>
-                <EstadoEventoBadge estado={evento.estado} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ mes?: string | string[] }> }) {
-  const { mes: mesPedido } = await searchParams;
+  const [{ mes: mesPedido }, session] = await Promise.all([searchParams, auth()]);
+  if (!session?.user?.id || !session.user.permisos) redirect("/login");
+
   const ahora = new Date();
   const hoy = fechaArgentina(ahora);
   const mes = typeof mesPedido === "string" && /^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(mesPedido) ? mesPedido : hoy.slice(0, 7);
-  const session = await auth();
-  if (!session?.user?.id || !session.user.permisos) redirect("/login");
-
   const isAdmin = session.user.role === "ADMIN";
   const puedeUsarAgenda = !session.user.sinVerificar;
   const permisos = session.user.permisos;
-  const verPagos = Boolean(permisos?.verMovimientosProveedorDetalle || permisos?.registrarPagosProveedorMovimiento);
-  const verTareas = Boolean(permisos?.planillaUtilerosAgregar || permisos?.planillaUtilerosEditarTareas ||
-    permisos?.planillaUtilerosVerPagosDetalle || (isAdmin && permisos?.planillaUtilerosEditarDiasArmado));
-  const [resumen, calendario, programadas, agendaResult] = await Promise.allSettled([
-    leerResumen(hoy),
+  const verPagos = permisos.verMovimientosProveedorDetalle || permisos.registrarPagosProveedorMovimiento;
+  const verTareas = permisos.planillaUtilerosAgregar || permisos.planillaUtilerosEditarTareas ||
+    permisos.planillaUtilerosVerPagosDetalle || (isAdmin && permisos.planillaUtilerosEditarDiasArmado);
+
+  const [resumen, calendario, programadas, agendaResult, opcionesAgenda] = await Promise.allSettled([
+    leerResumen(hoy, permisos.verMontosPresupuesto),
     leerCalendario(mes, verTareas),
     puedeUsarAgenda ? leerTareasProgramadas(mes, session.user, verPagos) : [],
-    verPagos ? leerAgendaProveedores(ahora) : [],
+    verPagos ? leerAgendaProveedores(ahora, hoy, mes) : [],
+    puedeUsarAgenda ? leerEventosParaAgenda(hoy) : [],
   ]);
 
-  if (resumen.status === "rejected") console.error("[HomePage] Error al cargar indicadores de eventos:", resumen.reason);
-  if (calendario.status === "rejected") console.error("[HomePage] Error al cargar calendario:", calendario.reason);
-
+  if (resumen.status === "rejected") console.error("[HomePage] Resumen de eventos:", resumen.reason);
+  if (calendario.status === "rejected") console.error("[HomePage] Calendario:", calendario.reason);
   if (programadas.status === "rejected") console.error("[HomePage] Tareas programadas:", programadas.reason);
-  if (agendaResult.status === "rejected") console.error("[HomePage] Agenda proveedores:", agendaResult.reason);
+  if (agendaResult.status === "rejected") console.error("[HomePage] Agenda de proveedores:", agendaResult.reason);
+  if (opcionesAgenda.status === "rejected") console.error("[HomePage] Eventos para agendar:", opcionesAgenda.reason);
   const agenda = agendaResult.status === "fulfilled" ? agendaResult.value : [];
   const tareasProgramadas = [
     ...(programadas.status === "fulfilled" ? programadas.value : []),
     ...vencimientosDelMes(agenda, mes),
   ];
+  const puedeCrear = puedeUsarAgenda && programadas.status === "fulfilled";
+  const nombre = session.user.name?.trim().split(/\s+/)[0] || "Usuario";
 
   return (
-    <div className="min-h-screen bg-background">
-      <Navbar />
-      <main className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <div className="mx-auto w-full min-w-0 space-y-5 sm:space-y-6">
-          <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-4">
-            <div>
-              <time dateTime={hoy} className="block text-sm font-medium text-neutral-600 first-letter:uppercase">{fechaCompleta.format(ahora)}</time>
-              <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-neutral-950 sm:text-[2.125rem]">
-                {saludo(ahora)}, {session.user.name?.trim().split(/\s+/)[0] || "Usuario"}
-              </h1>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href="/eventos" className="btn btn-secondary">Ver eventos</Link>
-              {isAdmin && <Link href="/eventos/nuevo" className="btn btn-primary">Nuevo evento</Link>}
-            </div>
-          </header>
+    <AppShell>
+      <PageHeader eyebrow="Inicio" title={`${saludo(ahora)}, ${nombre}`}
+        description={fechaCompleta.format(ahora).replace(/^./u, letra => letra.toLocaleUpperCase("es-AR"))}
+        actions={<div className="flex flex-wrap gap-2">
+          <Button href="/eventos" variant="secondary">Ver eventos</Button>
+          {isAdmin && <Button href="/eventos/nuevo">Nuevo evento</Button>}
+        </div>} />
+      <div className="min-w-0 space-y-6">
+        {resumen.status === "fulfilled"
+          ? <ResumenInicio {...resumen.value} />
+          : <Alert tone="danger">{mensajeDb(resumen.reason)}</Alert>}
 
-          {resumen.status === "fulfilled" ? <ResumenInicio {...resumen.value} /> : (
-            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{mensajeDb(resumen.reason)}</p>
-          )}
+        {calendario.status === "fulfilled" ? (
+          <CalendarioEventos mes={mes} hoy={hoy} puedeVerTareas={verTareas} {...calendario.value}
+            tareasProgramadas={tareasProgramadas} puedeCrearTarea={puedeCrear}
+            puedeProgramarPago={puedeCrear && puedeProgramarPago(session.user)}
+            eventosParaAgenda={opcionesAgenda.status === "fulfilled" ? opcionesAgenda.value : []}
+            errorEventosParaAgenda={opcionesAgenda.status === "rejected"}
+            errorTareasProgramadas={programadas.status === "rejected"} />
+        ) : <Alert tone="danger">No se pudo cargar el calendario. Probá de nuevo en unos minutos.</Alert>}
 
-          {calendario.status === "fulfilled" ? (
-            <CalendarioEventos mes={mes} hoy={hoy} puedeVerTareas={verTareas} {...calendario.value}
-              tareasProgramadas={tareasProgramadas} puedeCrearTarea={puedeUsarAgenda && programadas.status === "fulfilled"}
-              puedeProgramarPago={puedeUsarAgenda && programadas.status === "fulfilled" && puedeProgramarPago(session.user)}
-              errorTareasProgramadas={programadas.status === "rejected"} />
-          ) : (
-            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">No se pudo cargar el calendario. Probá de nuevo en unos minutos.</p>
-          )}
+        {verPagos && (agendaResult.status === "rejected"
+          ? <Alert tone="danger">No se pudieron cargar los saldos de proveedores. Probá de nuevo en unos minutos.</Alert>
+          : <AgendaProveedores eventos={agenda} puedeEditar={permisos.cargaCompromisosProveedor} puedePagar={permisos.registrarPagosProveedorMovimiento} />)}
 
-          {verPagos && (agendaResult.status === "rejected" ? (
-            <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">No se pudieron cargar los saldos de proveedores. Probá de nuevo en unos minutos.</p>
-          ) : (
-            <AgendaProveedores eventos={agenda} puedeEditar={Boolean(permisos?.cargaCompromisosProveedor)} puedePagar={Boolean(permisos?.registrarPagosProveedorMovimiento)} />
-          ))}
-
-          {resumen.status === "fulfilled" && <EventosRecientes eventos={resumen.value.recientes} />}
-        </div>
-      </main>
-    </div>
+        {resumen.status === "fulfilled" && <EventosRecientes eventos={resumen.value.recientes} vigentes={resumen.value.vigentes} />}
+      </div>
+    </AppShell>
   );
 }

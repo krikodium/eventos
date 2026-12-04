@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { EstadoEventoBadge } from "@/components/ui/estado-badge";
 import { Segmented } from "@/components/ui/segmented";
 import { AgregarAccionAgenda, FilaAgendaProgramada, type TareaAgendaProgramada } from "./acciones-agenda";
@@ -87,7 +90,7 @@ function Flecha({ anterior = false }: { anterior?: boolean }) {
 
 function ListaAgenda({ eventos, tareas, programadas }: DiaAgenda) {
   return (
-    <ul className="divide-y divide-neutral-100">
+            <ul className="divide-y divide-neutral-100">
       {eventos.map((evento) => (
         <li key={evento.id}>
           <Link href={`/eventos/${evento.id}`} className="group flex min-h-14 items-start gap-3 rounded-md px-1 py-3 hover:bg-accent-50/70">
@@ -119,10 +122,12 @@ function ListaAgenda({ eventos, tareas, programadas }: DiaAgenda) {
   );
 }
 
-export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas, puedeVerTareas, puedeCrearTarea, puedeProgramarPago, errorTareas, errorTareasProgramadas = false }: {
+export function CalendarioEventos({ mes, hoy, eventos, eventosParaAgenda, errorEventosParaAgenda, tareas, tareasProgramadas, puedeVerTareas, puedeCrearTarea, puedeProgramarPago, errorTareas, errorTareasProgramadas = false }: {
   mes: string;
   hoy: string;
   eventos: EventoCalendario[];
+  eventosParaAgenda: { id: string; nombre: string }[];
+  errorEventosParaAgenda: boolean;
   tareas: TareaCalendario[];
   tareasProgramadas: TareaAgendaProgramada[];
   puedeVerTareas: boolean;
@@ -153,7 +158,6 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
   const anterior = new Date(Date.UTC(anio, indiceMes - 1, 1, 12)).toISOString().slice(0, 7);
   const siguiente = new Date(Date.UTC(anio, indiceMes + 1, 1, 12)).toISOString().slice(0, 7);
   const hrefMes = (mesDestino: string) => `/?mes=${mesDestino}`;
-  const claseNavegacion = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600";
 
   function elegirDia(fecha: string) {
     setFechaElegida(fecha);
@@ -201,38 +205,39 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
   const haySinFecha = mostrarTareas && sinFecha.length > 0;
 
   return (
-    <section className="min-w-0 rounded-xl border border-border-subtle bg-surface" aria-labelledby="titulo-calendario">
+    <section aria-labelledby="titulo-calendario">
+      <h2 id="titulo-calendario" className="mb-3 text-lg font-semibold text-neutral-950">Calendario</h2>
+      <div className="surface min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-4 py-4 sm:px-5">
         <div>
-          <h2 id="titulo-calendario" className="text-base font-semibold text-neutral-950">Calendario</h2>
-          <p className="mt-0.5 text-sm text-neutral-600 first-letter:uppercase" aria-live="polite">{formatoMes.format(inicio)}</p>
+          <p className="text-base font-semibold text-neutral-950 first-letter:uppercase" aria-live="polite">{formatoMes.format(inicio)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <nav className="flex items-center gap-1.5" aria-label="Elegir mes">
             {anterior >= "2000-01" && (
-              <Link aria-label="Mes anterior" href={hrefMes(anterior)} prefetch={false} scroll={false} className={claseNavegacion}>
+              <Button variant="secondary" aria-label="Mes anterior" href={hrefMes(anterior)} prefetch={false} scroll={false} className="w-11 px-0">
                 <Flecha anterior />
-              </Link>
+              </Button>
             )}
             {mes === mesActual ? (
-              <button type="button" onClick={() => elegirDia(hoy)} className={`${claseNavegacion} px-3 text-sm font-medium`}>Hoy</button>
+              <Button variant="secondary" onClick={() => elegirDia(hoy)}>Hoy</Button>
             ) : (
-              <Link aria-label="Volver al día de hoy" href={hrefMes(mesActual)} prefetch={false} scroll={false} className={`${claseNavegacion} px-3 text-sm font-medium`}>Hoy</Link>
+              <Button variant="secondary" aria-label="Volver al día de hoy" href={hrefMes(mesActual)} prefetch={false} scroll={false}>Hoy</Button>
             )}
             {siguiente <= "2100-12" && (
-              <Link aria-label="Mes siguiente" href={hrefMes(siguiente)} prefetch={false} scroll={false} className={claseNavegacion}>
+              <Button variant="secondary" aria-label="Mes siguiente" href={hrefMes(siguiente)} prefetch={false} scroll={false} className="w-11 px-0">
                 <Flecha />
-              </Link>
+              </Button>
             )}
           </nav>
           {puedeAgregar && (
-            <AgregarAccionAgenda fechaInicial={seleccion} eventos={eventos} puedeCrearTarea={puedeCrearTarea} puedeProgramarPago={puedeProgramarPago} onGuardada={mostrarAccionGuardada} />
+            <AgregarAccionAgenda fechaInicial={seleccion} eventos={eventosParaAgenda} errorEventos={errorEventosParaAgenda} puedeCrearTarea={puedeCrearTarea} puedeProgramarPago={puedeProgramarPago} onGuardada={mostrarAccionGuardada} />
           )}
         </div>
       </header>
 
       <div className="grid min-w-0 items-start lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="min-w-0 px-3 py-4 sm:px-5">
+        <div className="min-w-0 px-1 py-4 sm:px-5">
           <p id="atajos-calendario" className="sr-only">Usá las flechas para recorrer los días. Inicio y Fin van al principio y al final de la semana.</p>
           <table className="w-full table-fixed border-separate border-spacing-0" aria-labelledby="titulo-calendario" aria-describedby="atajos-calendario">
             <thead>
@@ -252,12 +257,16 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
                     if (dia < 1 || dia > cantidadDias) return <td key={corto} className="border-t border-neutral-100 bg-neutral-50/80" />;
                     const fecha = `${mes}-${String(dia).padStart(2, "0")}`;
                     const { eventos, tareas, programadas } = dias.get(fecha) ?? diaVacio;
+                    const eventosVisibles = mostrarEventos ? eventos : [];
+                    const tareasVisibles = mostrarTareas ? tareas : [];
+                    const programadasVisibles = mostrarTareas ? programadas : [];
+                    const hayActividad = Boolean(eventosVisibles.length || tareasVisibles.length || programadasVisibles.length);
                     const activo = !verMes && seleccion === fecha;
                     const esHoy = fecha === hoy;
                     const etiquetas = [formatoDia.format(fechaDeCalendario(fecha))];
-                    if (eventos.length) etiquetas.push(`${eventos.length} ${eventos.length === 1 ? "evento" : "eventos"}`);
-                    if (tareas.length) etiquetas.push(`${tareas.length} ${tareas.length === 1 ? "tarea de utileros" : "tareas de utileros"}`);
-                    if (programadas.length) etiquetas.push(`${programadas.length} ${programadas.length === 1 ? "actividad" : "actividades"} de agenda`);
+                    if (eventosVisibles.length) etiquetas.push(`${eventosVisibles.length} ${eventosVisibles.length === 1 ? "evento" : "eventos"}`);
+                    if (tareasVisibles.length) etiquetas.push(`${tareasVisibles.length} ${tareasVisibles.length === 1 ? "tarea de utileros" : "tareas de utileros"}`);
+                    if (programadasVisibles.length) etiquetas.push(`${programadasVisibles.length} ${programadasVisibles.length === 1 ? "actividad" : "actividades"} de agenda`);
 
                     return (
                       <td key={corto} className="border-t border-neutral-100 p-px align-top">
@@ -279,19 +288,22 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
                           <span className={`inline-flex size-6 items-center justify-center rounded-full text-xs tabular-nums ${esHoy ? "bg-accent-700 font-semibold text-white" : "font-medium text-neutral-800"}`}>
                             {dia}
                           </span>
-                          <span aria-hidden="true" className="flex min-h-2 items-center gap-1.5 lg:hidden">
-                            {eventos.length > 0 && <span className="size-1.5 rounded-full bg-accent-700" />}
-                            {tareas.length > 0 && <span className="size-1.5 rounded-sm bg-neutral-600" />}
-                            {programadas.length > 0 && <span className="size-1.5 rounded-sm border border-accent-700" />}
+                          <span aria-hidden="true" className="flex min-h-2 items-center sm:hidden">
+                            {hayActividad && <span className="size-1.5 rounded-full bg-neutral-600" />}
+                          </span>
+                          <span aria-hidden="true" className="hidden min-h-2 items-center gap-1.5 sm:flex lg:hidden">
+                            {eventosVisibles.length > 0 && <span className="size-1.5 rounded-full bg-accent-700" />}
+                            {tareasVisibles.length > 0 && <span className="size-1.5 rounded-sm bg-neutral-600" />}
+                            {programadasVisibles.length > 0 && <span className="size-1.5 rounded-sm border border-accent-700" />}
                           </span>
                           <span aria-hidden="true" className="hidden w-full min-w-0 lg:block">
-                            {eventos[0] && (
-                              <span className="block truncate text-[11px] font-semibold text-accent-800" title={eventos[0].nombre}>
-                                {eventos.length > 1 ? `${eventos.length} eventos` : eventos[0].nombre}
+                            {eventosVisibles[0] && (
+                              <span className="block truncate text-[11px] font-semibold text-accent-800" title={eventosVisibles[0].nombre}>
+                                {eventosVisibles.length > 1 ? `${eventosVisibles.length} eventos` : eventosVisibles[0].nombre}
                               </span>
                             )}
-                            {tareas.length > 0 && <span className="block truncate text-[11px] font-medium text-neutral-600">{tareas.length} {tareas.length === 1 ? "tarea" : "tareas"}</span>}
-                            {programadas.length > 0 && <span className="block truncate text-[11px] font-medium text-accent-800">Agenda · {programadas.length}</span>}
+                            {tareasVisibles.length > 0 && <span className="block truncate text-[11px] font-medium text-neutral-600">{tareasVisibles.length} {tareasVisibles.length === 1 ? "tarea" : "tareas"}</span>}
+                            {programadasVisibles.length > 0 && <span className="block truncate text-[11px] font-medium text-accent-800">Agenda · {programadasVisibles.length}</span>}
                           </span>
                         </button>
                       </td>
@@ -301,7 +313,7 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
               ))}
             </tbody>
           </table>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-100 pt-3 text-xs text-neutral-600">
+          <div className="mt-3 hidden flex-wrap gap-x-4 gap-y-1 border-t border-border-subtle pt-3 text-xs text-neutral-600 sm:flex">
             <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 rounded-full bg-accent-700" />Eventos</span>
             {puedeVerTareas && <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 rounded-sm bg-neutral-600" />Tareas de utileros</span>}
             {(puedeAgregar || tareasProgramadas.length > 0) && <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2 rounded-sm border border-accent-700" />Agenda</span>}
@@ -313,13 +325,13 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
             <h3 id="titulo-agenda-calendario" className="text-sm font-semibold text-neutral-950 first-letter:uppercase" aria-live="polite">
               {verMes ? "Agenda del mes" : formatoDia.format(fechaDeCalendario(seleccion))}
             </h3>
-            <button type="button" className="min-h-9 rounded px-1 text-xs font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-accent-600" onClick={() => setMesEnLista(verMes ? null : mes)}>
+            <button type="button" className="min-h-11 rounded px-1 text-xs font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-accent-600" onClick={() => setMesEnLista(verMes ? null : mes)}>
               {verMes ? "Volver al día" : "Ver mes completo"}
             </button>
           </div>
-          {tieneAgenda && <Segmented size="sm" options={filtros} value={filtroActivo} onChange={setFiltro} ariaLabel="Filtrar contenido de la agenda" />}
-          {errorTareas && <p role="status" className="mt-3 text-xs font-medium text-amber-900">Las tareas de utileros no se pudieron cargar.</p>}
-          {errorTareasProgramadas && <p role="status" className="mt-3 text-xs font-medium text-amber-900">No se pudieron cargar las actividades programadas.</p>}
+          {tieneAgenda && <Segmented options={filtros} value={filtroActivo} onChange={setFiltro} ariaLabel="Filtrar contenido de la agenda" />}
+          {errorTareas && <Alert tone="danger" className="mt-3">Las tareas de utileros no se pudieron cargar.</Alert>}
+          {errorTareasProgramadas && <Alert tone="danger" className="mt-3">No se pudieron cargar las actividades programadas.</Alert>}
           {fechaGuardada && (
             <p role="status" className="mt-3 text-xs font-medium text-neutral-700">
               {`Agregado para el ${formatoDia.format(fechaDeCalendario(fechaGuardada))}.`}
@@ -329,9 +341,7 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
 
           <div className="mt-3 lg:max-h-[28rem] lg:overflow-y-auto">
             {visibles.length === 0 && (!verMes || !haySinFecha) && (
-              <p className="rounded-lg border border-dashed border-neutral-200 bg-white px-3 py-5 text-sm text-neutral-600">
-                {verMes ? "Sin actividad para este filtro en el mes." : "Sin actividad para este filtro en el día."}
-              </p>
+              <EmptyState compact title={verMes ? "Sin actividad en el mes" : "Sin actividad en el día"} />
             )}
             {visibles.map(({ fecha, eventos, tareas, programadas }) => (
               <div key={fecha} className="mb-3 last:mb-0">
@@ -348,7 +358,7 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
           </div>
 
           {!verMes && haySinFecha && (
-            <button type="button" className="mt-2 min-h-9 rounded px-1 text-left text-xs font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-accent-600" onClick={() => { setFiltro("tareas"); setMesEnLista(mes); }}>
+            <button type="button" className="mt-2 min-h-11 rounded px-1 text-left text-xs font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-accent-600" onClick={() => { setFiltro("tareas"); setMesEnLista(mes); }}>
               Ver tareas sin fecha ({sinFecha.length})
             </button>
           )}
@@ -356,6 +366,7 @@ export function CalendarioEventos({ mes, hoy, eventos, tareas, tareasProgramadas
             <p className="mt-3 text-xs leading-relaxed text-neutral-600">Las fechas de las tareas se estiman a partir de la planilla de cada evento.</p>
           )}
         </aside>
+      </div>
       </div>
     </section>
   );

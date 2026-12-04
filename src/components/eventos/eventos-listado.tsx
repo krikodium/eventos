@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ImportesPorMoneda } from "@/components/dashboard/importes-por-moneda";
+import { ActionMenu } from "@/components/ui/action-menu";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import type { TotalesDTO } from "@/lib/presupuestos/totales";
 import { EstadoEventoBadge } from "@/components/ui/estado-badge";
 import { ESTADO_EVENTO, TIPO_EVENTO } from "@/lib/estados";
 
@@ -22,7 +27,7 @@ export type EventoListado = {
   provincia: string | null;
   localidad: string | null;
   presupuestoNro: string | null;
-  presupuestoTotal: number | null;
+  presupuesto: { totales: TotalesDTO; pendienteConversion: boolean } | null;
   estado: string;
   tipo: string;
   fecha: string;
@@ -33,15 +38,12 @@ function normalizar(v: string | null | undefined) {
   return v?.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim() ?? "";
 }
 
-const fmtMoney = (v: number | null) =>
-  v && v > 0 ? `$ ${v.toLocaleString("es-AR", { maximumFractionDigits: 0 })}` : "—";
+const fechaFmt = new Intl.DateTimeFormat("es-AR", {
+  day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+});
 
-function diasHasta(fechaIso: string) {
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  const target = new Date(fechaIso);
-  target.setHours(0, 0, 0, 0);
-  const diff = Math.round((target.getTime() - hoy.getTime()) / 86_400_000);
+function diasHasta(fecha: string, hoy: string) {
+  const diff = (Date.parse(fecha) - Date.parse(hoy)) / 86_400_000;
   if (diff === 0) return "Hoy";
   if (diff === 1) return "Mañana";
   if (diff > 1) return `En ${diff} días`;
@@ -69,10 +71,14 @@ export function EventosListado({
   eventos,
   inicial,
   isAdmin,
+  hoy,
+  verMontosPresupuesto,
 }: {
   eventos: EventoListado[];
   inicial: { q: string; estado: string; tipo: string };
   isAdmin: boolean;
+  hoy: string;
+  verMontosPresupuesto: boolean;
 }) {
   const router = useRouter();
   const buscador = useRef<HTMLInputElement>(null);
@@ -129,7 +135,7 @@ export function EventosListado({
         <div className="relative min-w-0 flex-1">
           <svg
             aria-hidden
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -161,7 +167,7 @@ export function EventosListado({
             </kbd>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 lg:flex">
           <select aria-label="Filtrar por estado" value={estado} onChange={(e) => setEstado(e.target.value)} className="lg:w-48">
             <option value="">Todos los estados</option>
             {Object.entries(ESTADO_EVENTO).map(([v, { label }]) => (
@@ -188,108 +194,70 @@ export function EventosListado({
             : `${eventos.length} eventos · más recientes primero`}
         </p>
         {filtrosActivos && (
-          <button type="button" onClick={limpiar} className="font-medium text-accent-700 hover:underline">
+          <Button variant="ghost" onClick={limpiar}>
             Limpiar filtros
-          </button>
+          </Button>
         )}
       </div>
 
-      {filtrados.length > 0 ? (
-        <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
-          <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_130px_minmax(0,1fr)_150px] gap-4 border-b border-neutral-200 bg-neutral-50 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-500 lg:grid">
-            <span>Evento</span>
-            <span>Fecha</span>
-            <span>Estado</span>
-            <span className="text-right">Presupuesto</span>
-            <span className="text-right">Movimientos</span>
-          </div>
-          <ul className="divide-y divide-neutral-100">
-            {filtrados.map((e) => {
-              const ubicacion = [e.localidad, e.provincia].filter(Boolean).join(", ");
-              const actividad = e.movimientos.ingresos + e.movimientos.pagos + e.movimientos.utileros;
+      <div className="surface">
+        {filtrados.length > 0 ? (
+          <ul className="divide-y divide-border-subtle">
+            {filtrados.map((evento) => {
+              const ubicacion = [evento.localidad, evento.provincia].filter(Boolean).join(", ");
+              const actividad = evento.movimientos.ingresos + evento.movimientos.pagos + evento.movimientos.utileros;
+              const enlace = `/eventos/${evento.id}`;
               return (
-                <li key={e.id} className="group relative">
-                  <Link
-                    href={`/eventos/${e.id}`}
-                    className="grid gap-x-4 gap-y-1.5 px-5 py-3.5 transition-colors hover:bg-neutral-50 focus-visible:bg-accent-50 focus-visible:outline-none lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_130px_minmax(0,1fr)_150px] lg:items-center"
-                  >
+                <li key={evento.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-4 py-2 sm:px-5">
+                  <Link href={enlace} className="grid min-h-11 min-w-0 gap-x-3 gap-y-2 rounded-md py-2 hover:bg-neutral-50 focus-visible:-outline-offset-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_minmax(0,1.2fr)_minmax(0,1fr)] lg:items-center">
                     <span className="min-w-0">
-                      <span className="block truncate text-[14px] font-semibold text-neutral-950">
-                        <Resaltado texto={e.nombre} q={q} />
+                      <span className="block text-sm font-semibold text-neutral-950 [overflow-wrap:anywhere]">
+                        <Resaltado texto={evento.nombre} q={q} />
                       </span>
-                      <span className="block truncate text-[12.5px] text-neutral-500">
-                        <Resaltado texto={e.cliente} q={q} />
-                        {e.organizadora && (
-                          <>
-                            {" · Org. "}
-                            <Resaltado texto={e.organizadora} q={q} />
-                          </>
-                        )}
+                      <span className="block text-xs text-neutral-500 [overflow-wrap:anywhere]">
+                        <Resaltado texto={evento.cliente} q={q} />
+                        {evento.organizadora && <> · Org. <Resaltado texto={evento.organizadora} q={q} /></>}
                         {ubicacion && <> · <Resaltado texto={ubicacion} q={q} /></>}
                       </span>
                     </span>
-                    <span className="text-[13px] tabular-nums text-neutral-700" suppressHydrationWarning>
-                      {new Date(e.fecha).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" })}
-                      <span className="ml-2 text-[11.5px] text-neutral-400 lg:ml-0 lg:block">{diasHasta(e.fecha)}</span>
+                    <span className="text-sm text-neutral-700">
+                      <time dateTime={evento.fecha}>{fechaFmt.format(new Date(evento.fecha))}</time>
+                      <span className="ml-2 text-xs text-neutral-500 lg:ml-0 lg:block">{diasHasta(evento.fecha, hoy)}</span>
                     </span>
-                    <span>
-                      <EstadoEventoBadge estado={e.estado} dot />
+                    <span><EstadoEventoBadge estado={evento.estado} dot /></span>
+                    <span className="min-w-0 text-xs text-neutral-500">
+                      {verMontosPresupuesto && <span className="block">Presupuesto</span>}
+                      {verMontosPresupuesto && <span className="block text-sm font-medium text-neutral-800">
+                        {evento.presupuesto?.pendienteConversion ? "Pendiente de conversión" : evento.presupuesto
+                          ? <ImportesPorMoneda importes={evento.presupuesto.totales} /> : "—"}
+                      </span>}
+                      {evento.presupuestoNro && <span className="[overflow-wrap:anywhere]">
+                        N.º <Resaltado texto={evento.presupuestoNro} q={q} />
+                      </span>}
                     </span>
-                    <span className="text-[13px] font-medium tabular-nums text-neutral-800 lg:text-right">
-                      {fmtMoney(e.presupuestoTotal)}
-                      {e.presupuestoNro && (
-                        <span className="ml-2 text-[11.5px] font-normal text-neutral-400 lg:ml-0 lg:block">
-                          N° <Resaltado texto={e.presupuestoNro} q={q} />
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-[12px] text-neutral-500 lg:text-right">
-                      {actividad === 0 ? (
-                        <span className="text-amber-700">Sin movimientos</span>
-                      ) : (
-                        <>
-                          {e.movimientos.ingresos} cobros · {e.movimientos.pagos} pagos
-                        </>
-                      )}
+                    <span className="text-xs text-neutral-500">
+                      {actividad === 0 ? "Sin movimientos" : `${evento.movimientos.ingresos} cobros · ${evento.movimientos.pagos} pagos`}
                     </span>
                   </Link>
-                  {isAdmin && (
-                    <Link
-                      href={`/eventos/${e.id}/editar`}
-                      className="absolute right-4 top-3 rounded-md px-2 py-1 text-[12px] font-medium text-neutral-400 opacity-0 transition hover:bg-white hover:text-neutral-900 focus-visible:opacity-100 group-hover:opacity-100 lg:top-1/2 lg:-translate-y-1/2 lg:bg-neutral-50"
-                    >
-                      Editar
-                    </Link>
-                  )}
+                  {isAdmin && <ActionMenu
+                    label={`Acciones de ${evento.nombre}`}
+                    triggerClassName="icon-btn icon-btn-md self-center"
+                    items={[{ label: "Ver detalle", href: enlace }, { label: "Editar", href: `${enlace}/editar` }]}
+                  />}
                 </li>
               );
             })}
           </ul>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center">
-          <h3 className="text-sm font-semibold text-neutral-900">
-            {filtrosActivos ? "Ningún evento coincide" : "Todavía no hay eventos cargados"}
-          </h3>
-          <p className="mt-1 text-sm text-neutral-500">
-            {filtrosActivos
-              ? "Probá con otra palabra o quitá algún filtro."
-              : "Creá el primer evento para empezar a registrar cobros, pagos y utileros."}
-          </p>
-          <div className="mt-5 flex justify-center gap-2">
-            {filtrosActivos && (
-              <button type="button" onClick={limpiar} className="btn btn-secondary btn-sm">
-                Limpiar filtros
-              </button>
-            )}
-            {isAdmin && !filtrosActivos && (
-              <Link href="/eventos/nuevo" className="btn btn-primary btn-sm">
-                Nuevo evento
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
+        ) : (
+          <EmptyState
+            title={filtrosActivos ? "Ningún evento coincide" : "Todavía no hay eventos cargados"}
+            description={filtrosActivos ? "Probá con otra palabra o quitá algún filtro." : undefined}
+            actions={filtrosActivos
+              ? <Button variant="secondary" onClick={limpiar}>Limpiar filtros</Button>
+              : isAdmin && <Button href="/eventos/nuevo">Nuevo evento</Button>}
+          />
+        )}
+      </div>
     </section>
   );
 }
