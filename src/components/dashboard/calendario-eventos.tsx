@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { SectionHeading } from "@/components/layout/section-heading";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -88,37 +89,48 @@ function Flecha({ anterior = false }: { anterior?: boolean }) {
   );
 }
 
-function ListaAgenda({ eventos, tareas, programadas }: DiaAgenda) {
+type FechaAgenda = DiaAgenda & { fecha: string | null };
+
+function FilasAgenda({ fecha, eventos, tareas, programadas, verMes }: FechaAgenda & { verMes: boolean }) {
   return (
-            <ul className="divide-y divide-neutral-100">
-      {eventos.map((evento) => (
-        <li key={evento.id}>
-          <Link href={`/eventos/${evento.id}`} className="group flex min-h-14 items-start gap-3 rounded-md px-1 py-3 hover:bg-accent-50/70">
-            <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-accent-600" />
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm font-semibold text-neutral-950 group-hover:text-accent-800">{evento.nombre}</span>
-              <span className="mt-0.5 block break-words text-xs text-neutral-600">{evento.cliente}</span>
-            </span>
-            <EstadoEventoBadge estado={evento.estado} />
-          </Link>
-        </li>
+    <tbody>
+      {verMes && <tr className="table-group">
+        <th scope="rowgroup" colSpan={3} className="first-letter:uppercase">
+          {fecha ? formatoDia.format(fechaDeCalendario(fecha)) : "Tareas sin fecha"}
+        </th>
+      </tr>}
+      {eventos.map(evento => (
+        <tr key={evento.id}>
+          <td data-primary>
+            <Link href={"/eventos/" + evento.id} className="flex min-h-10 flex-col justify-center rounded-sm hover:text-accent-800 hover:underline">
+              <span className="cell-main cell-truncate" title={evento.nombre}>{evento.nombre}</span>
+              <span className="cell-sub cell-truncate" title={evento.cliente || undefined}>{evento.cliente || "—"}</span>
+            </Link>
+          </td>
+          <td data-label="Estado"><EstadoEventoBadge estado={evento.estado} /></td>
+          <td data-label="Asignaciones" className="num"><span className="cell-muted">—</span></td>
+        </tr>
       ))}
-      {tareas.map((tarea) => (
-        <li key={`${tarea.eventoId}-${tarea.tipo}`}>
-          <Link href={`/eventos/${tarea.eventoId}?s=utileros`} className="group flex min-h-14 items-start gap-3 rounded-md px-1 py-3 hover:bg-neutral-100/70">
-            <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-sm bg-neutral-600" />
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm font-semibold text-neutral-950 group-hover:text-accent-800">{tarea.nombre}</span>
-              <span className="mt-0.5 block break-words text-xs text-neutral-600">{tarea.nombreEvento}</span>
-            </span>
-            <span className="shrink-0 text-xs font-medium text-neutral-600">
-              {tarea.cantidad} {tarea.cantidad === 1 ? "asignación" : "asignaciones"}
-            </span>
-          </Link>
-        </li>
+      {tareas.map(tarea => (
+        <tr key={tarea.eventoId + "-" + tarea.tipo}>
+          <td data-primary>
+            <Link href={"/eventos/" + tarea.eventoId + "?s=utileros"} className="flex min-h-10 flex-col justify-center rounded-sm hover:text-accent-800 hover:underline">
+              <span className="cell-main cell-truncate" title={tarea.nombre}>{tarea.nombre}</span>
+              <span className="cell-sub cell-truncate" title={tarea.nombreEvento}>{tarea.nombreEvento}</span>
+            </Link>
+          </td>
+          <td data-label="Estado"><span className="cell-muted">—</span></td>
+          <td data-label="Asignaciones" className="num">{tarea.cantidad || <span className="cell-muted">—</span>}</td>
+        </tr>
       ))}
-      {programadas.map((tarea) => <FilaAgendaProgramada key={`${tarea.tipo}-${tarea.id}`} tarea={tarea} />)}
-    </ul>
+      {programadas.map(tarea => (
+        <tr key={tarea.tipo + "-" + tarea.id}>
+          <td data-primary colSpan={3}>
+            <ul className="list-none"><FilaAgendaProgramada tarea={tarea} /></ul>
+          </td>
+        </tr>
+      ))}
+    </tbody>
   );
 }
 
@@ -207,8 +219,8 @@ export function CalendarioEventos({ mes, hoy, eventos, eventosParaAgenda, errorE
   return (
     <section aria-labelledby="titulo-calendario">
       <h2 id="titulo-calendario" className="mb-3 text-lg font-semibold text-neutral-950">Calendario</h2>
-      <div className="surface min-w-0">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-4 py-4 sm:px-5">
+      <div className="min-w-0 space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-base font-semibold text-neutral-950 first-letter:uppercase" aria-live="polite">{formatoMes.format(inicio)}</p>
         </div>
@@ -236,8 +248,8 @@ export function CalendarioEventos({ mes, hoy, eventos, eventosParaAgenda, errorE
         </div>
       </header>
 
-      <div className="grid min-w-0 items-start lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <div className="min-w-0 px-1 py-4 sm:px-5">
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="surface min-w-0 px-1 py-4 sm:px-5">
           <p id="atajos-calendario" className="sr-only">Usá las flechas para recorrer los días. Inicio y Fin van al principio y al final de la semana.</p>
           <table className="w-full table-fixed border-separate border-spacing-0" aria-labelledby="titulo-calendario" aria-describedby="atajos-calendario">
             <thead>
@@ -320,14 +332,13 @@ export function CalendarioEventos({ mes, hoy, eventos, eventosParaAgenda, errorE
           </div>
         </div>
 
-        <aside id="agenda-calendario" aria-labelledby="titulo-agenda-calendario" className="min-w-0 self-stretch rounded-b-xl border-t border-neutral-100 bg-neutral-50/70 px-4 py-4 sm:px-5 lg:rounded-bl-none lg:border-t-0 lg:border-l">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-            <h3 id="titulo-agenda-calendario" className="text-sm font-semibold text-neutral-950 first-letter:uppercase" aria-live="polite">
-              {verMes ? "Agenda del mes" : formatoDia.format(fechaDeCalendario(seleccion))}
-            </h3>
-            <button type="button" className="min-h-11 rounded px-1 text-xs font-semibold text-accent-800 hover:underline focus-visible:outline-2 focus-visible:outline-accent-600" onClick={() => setMesEnLista(verMes ? null : mes)}>
-              {verMes ? "Volver al día" : "Ver mes completo"}
-            </button>
+        <aside id="agenda-calendario" aria-labelledby="titulo-agenda-calendario" className="min-w-0 space-y-3">
+          <div id="titulo-agenda-calendario" className="first-letter:uppercase" aria-live="polite">
+            <SectionHeading title={verMes ? "Agenda del mes" : formatoDia.format(fechaDeCalendario(seleccion))}
+              className="[&_h2]:first-letter:uppercase"
+              actions={<Button variant="ghost" onClick={() => setMesEnLista(verMes ? null : mes)}>
+                {verMes ? "Volver al día" : "Ver mes completo"}
+              </Button>} />
           </div>
           {tieneAgenda && <Segmented options={filtros} value={filtroActivo} onChange={setFiltro} ariaLabel="Filtrar contenido de la agenda" />}
           {errorTareas && <Alert tone="danger" className="mt-3">Las tareas de utileros no se pudieron cargar.</Alert>}
@@ -339,21 +350,19 @@ export function CalendarioEventos({ mes, hoy, eventos, eventosParaAgenda, errorE
             </p>
           )}
 
-          <div className="mt-3 lg:max-h-[28rem] lg:overflow-y-auto">
-            {visibles.length === 0 && (!verMes || !haySinFecha) && (
+          <div className="table-wrap is-scroll" role="region" aria-label="Actividades del calendario" tabIndex={0}>
+            {visibles.length === 0 && (!verMes || !haySinFecha) ? (
               <EmptyState compact title={verMes ? "Sin actividad en el mes" : "Sin actividad en el día"} />
-            )}
-            {visibles.map(({ fecha, eventos, tareas, programadas }) => (
-              <div key={fecha} className="mb-3 last:mb-0">
-                {verMes && <h4 className="border-b border-neutral-200 py-2 text-xs font-semibold text-neutral-700 first-letter:uppercase">{formatoDia.format(fechaDeCalendario(fecha))}</h4>}
-                <ListaAgenda eventos={eventos} tareas={tareas} programadas={programadas} />
-              </div>
-            ))}
-            {verMes && haySinFecha && (
-              <div className="mt-3">
-                <h4 className="border-b border-neutral-200 py-2 text-xs font-semibold text-neutral-700">Tareas sin fecha</h4>
-                <ListaAgenda eventos={[]} tareas={sinFecha} programadas={[]} />
-              </div>
+            ) : (
+              <table className="table table-stack">
+                <thead><tr>
+                  <th scope="col">Actividad</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" className="num">Asignaciones</th>
+                </tr></thead>
+                {visibles.map(dia => <FilasAgenda key={dia.fecha} {...dia} verMes={verMes} />)}
+                {verMes && haySinFecha && <FilasAgenda fecha={null} eventos={[]} tareas={sinFecha} programadas={[]} verMes />}
+              </table>
             )}
           </div>
 

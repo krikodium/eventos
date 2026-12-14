@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionHeading } from "@/components/layout/section-heading";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fechaArgentina } from "@/lib/fechas";
 import { CERO, decimalEvento, equivalenteCobro, importeEvento } from "@/lib/detalle-evento";
@@ -43,7 +44,12 @@ export function PagosProveedores({
 }) {
   const { acciones, dialogos } = useAccionesMovimiento();
   if (!pagos.length) {
-    return <div className="surface"><EmptyState compact title="Todavía no hay pagos ni cotizaciones registrados" /></div>;
+    return (
+      <section className="space-y-3">
+        <SectionHeading title="Pagos y cotizaciones" />
+        <div className="table-wrap"><EmptyState compact title="Todavía no hay pagos ni cotizaciones registrados" /></div>
+      </section>
+    );
   }
 
   const ordenados = [...pagos].sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
@@ -59,14 +65,14 @@ export function PagosProveedores({
   const mostrarAcciones = puedeEditar || puedeEliminar || puedeEditarCotizaciones;
 
   return (
-    <div className="min-w-0 space-y-4">
+    <section className="min-w-0 space-y-3">
+      <SectionHeading title="Pagos y cotizaciones" />
       {dialogos}
-      <div className="table-wrap">
-        <table className="table table-stack">
+      <div className="table-wrap is-scroll" tabIndex={0} role="region" aria-label="Pagos y cotizaciones">
+        <table className="table table-compact table-stack">
           <thead>
             <tr>
-              <th>Tipo</th><th>Fecha</th><th>Proveedor</th><th>Rubro</th><th>Concepto</th>
-              <th>Forma de pago</th><th>Factura</th><th className="num">Monto</th>
+              <th>Proveedor / rubro</th><th>Tipo</th><th>Fecha / forma de pago</th><th>Concepto / factura</th><th className="num">Monto</th>
               {mostrarAcciones && <th><span className="sr-only">Acciones</span></th>}
             </tr>
           </thead>
@@ -74,24 +80,37 @@ export function PagosProveedores({
             {ordenados.map(p => {
               const esPago = esMovimientoPago(p);
               const moneda = monedaMovimientoRegistrado(p.metodoPago);
+              const monto = decimalEvento(p.monto);
               const tipo = esPago ? "Pago" : "Cotización";
               const editar = esPago ? puedeEditar : puedeEditarCotizaciones;
               return (
                 <tr key={p.id}>
-                  <td data-label="Tipo"><span className="badge badge-neutral">{tipo}</span></td>
-                  <td data-label="Fecha" className="tabular-nums">{fechaArgentina(p.fecha).split("-").reverse().join("/")}</td>
-                  <td data-primary className="break-words font-medium">{p.proveedor.nombre}</td>
-                  <td data-label="Rubro" className="break-all">{p.rubro.nombre}</td>
-                  <td data-label="Concepto" className="break-words"><span className="min-w-0">{p.concepto || "—"}</span></td>
-                  <td data-label="Forma de pago">{METODOS[p.metodoPago] ?? p.metodoPago}</td>
-                  <td data-label="Factura" className="break-all tabular-nums">{p.numeroFactura ?? "—"}</td>
-                  <td data-label="Monto" className="num font-semibold">
-                    <span>
-                      {moneda ? importeEvento(decimalEvento(p.monto), moneda) : "Moneda sin identificar"}
-                      <TcDetalle monto={p.monto} metodoPago={p.metodoPago} tipoCambio={p.tipoCambio} tcEvento={tcEvento} />
-                    </span>
+                  <td data-primary>
+                    <span className="cell-main cell-truncate" title={p.proveedor.nombre}>{p.proveedor.nombre}</span>
+                    <span className="cell-sub cell-truncate" title={p.rubro.nombre}>{p.rubro.nombre}</span>
                   </td>
-                  {mostrarAcciones && <td>{acciones({
+                  <td data-label="Tipo"><span className="badge badge-neutral">{tipo}</span></td>
+                  <td data-label="Fecha / forma de pago" className="tabular-nums">
+                    <div>
+                      <span className="cell-main whitespace-nowrap">{fechaArgentina(p.fecha).split("-").reverse().join("/")}</span>
+                      <span className="cell-sub">{METODOS[p.metodoPago] ?? p.metodoPago}</span>
+                    </div>
+                  </td>
+                  <td data-label="Concepto / factura">
+                    <div>
+                      <span className={p.concepto ? "cell-main cell-truncate" : "cell-muted"} title={p.concepto ?? undefined}>{p.concepto || "—"}</span>
+                      {p.numeroFactura && <span className="cell-sub cell-truncate" title={p.numeroFactura}>Factura {p.numeroFactura}</span>}
+                    </div>
+                  </td>
+                  <td data-label="Monto" className="num font-semibold">
+                    <div>
+                      <span className={!moneda || monto.isZero() ? "cell-muted" : monto.isNegative() ? "cell-neg" : undefined}>
+                        {moneda ? (monto.isZero() ? "—" : importeEvento(monto, moneda)) : "Moneda sin identificar"}
+                      </span>
+                      <TcDetalle monto={p.monto} metodoPago={p.metodoPago} tipoCambio={p.tipoCambio} tcEvento={tcEvento} />
+                    </div>
+                  </td>
+                  {mostrarAcciones && <td className="cell-actions">{acciones({
                     movimiento: p, etiqueta: tipo + " de " + p.proveedor.nombre, editar,
                     eliminar: esPago ? puedeEliminar : (puedeEliminar || puedeEditarCotizaciones) && !imputadas.has(p.id),
                     datos: esPago ? {
@@ -106,17 +125,20 @@ export function PagosProveedores({
               );
             })}
           </tbody>
+          <tfoot>
+            {totales.filter(t => t.label === "Pagado ARS" || !t.monto.isZero()).map(({ label, moneda, monto }) => (
+              <tr key={label}>
+                <th scope="row" colSpan={4}>{label}</th>
+                <td className="num"><span className={monto.isZero() ? "cell-muted" : monto.isNegative() ? "cell-neg" : undefined}>
+                  {monto.isZero() ? "—" : importeEvento(monto, moneda)}
+                </span></td>
+                {mostrarAcciones && <td />}
+              </tr>
+            ))}
+          </tfoot>
         </table>
       </div>
-      <dl className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-sm text-neutral-500">
-        {totales.filter(t => t.label === "Pagado ARS" || !t.monto.isZero()).map(({ label, moneda, monto }) => (
-          <div key={label} className="flex flex-wrap gap-x-1.5">
-            <dt>{label}</dt>
-            <dd className="font-semibold tabular-nums text-neutral-900">{importeEvento(monto, moneda)}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
+    </section>
   );
 }
 
@@ -134,10 +156,10 @@ export function TcDetalle({
   const tc = propio ? tipoCambio : tcEvento;
   const equivalente = equivalenteCobro(monto, metodoPago, tipoCambio, tcEvento);
   if (!equivalente || tc == null) {
-    return <span className="block text-xs font-normal text-amber-700">Sin tipo de cambio</span>;
+    return <span className="cell-sub text-amber-700">Sin tipo de cambio</span>;
   }
   return (
-    <span className="block text-xs font-normal text-neutral-500">
+    <span className="cell-sub">
       {propio ? "TC" : "TC evento"} {tc.toLocaleString("es-AR")} · ≈ {importeEvento(equivalente, "ARS")}
     </span>
   );

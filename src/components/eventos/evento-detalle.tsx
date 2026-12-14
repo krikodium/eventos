@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { SectionHeading } from "@/components/layout/section-heading";
 import { EmptyState } from "@/components/ui/empty-state";
 import { fechaArgentina } from "@/lib/fechas";
 import { useAccionesMovimiento } from "./acciones-movimiento";
@@ -302,64 +303,72 @@ function ListaCobros({
   const totalUsd = sumarImportesArsSeguro(ingresos.filter(i => monedaDeMetodo(i.metodoPago) === "USD").map(i => i.monto));
 
   const { acciones, dialogos } = useAccionesMovimiento();
-  if (ingresos.length === 0) {
-    return <div className="surface"><EmptyState compact title="Todavía no hay cobros registrados" /></div>;
-  }
+  const totales = [
+    { moneda: "ARS", monto: totalArs },
+    { moneda: "USD", monto: totalUsd },
+  ] as const;
 
   return (
-    <div className="space-y-4">
+    <section className="min-w-0 space-y-3">
+      <SectionHeading title="Cobros registrados" />
       {dialogos}
-      <div className="table-wrap">
-        <table className="table table-stack">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Concepto</th>
-              <th>Forma de pago</th>
-              <th>Factura</th>
-              <th className="num">Monto</th>
-              {puedeCargar && <th><span className="sr-only">Acciones</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {ordenados.map((i) => (
-              <tr key={i.id}>
-                <td data-label="Fecha" className="tabular-nums">
-                  {fechaArgentina(i.fecha).split("-").reverse().join("/")}
-                </td>
-                <td data-primary className="break-words">
-                  <p className="font-medium text-neutral-900">{etiquetas.get(i.id) ?? i.tipo}</p>
-                  {i.concepto && <p className="text-xs text-neutral-500">{i.concepto}</p>}
-                </td>
-                <td data-label="Forma de pago">{metodos[i.metodoPago ?? ""] ?? i.metodoPago ?? "—"}</td>
-                <td data-label="Factura" className="break-all tabular-nums">{i.numeroFactura ?? "—"}</td>
-                <td data-label="Monto" className="num font-semibold text-emerald-700">
-                  <span>
-                  {formatMonto(i.monto, monedaDeMetodo(i.metodoPago))}
-                  <TcDetalle monto={i.monto} metodoPago={i.metodoPago} tipoCambio={i.tipoCambio} tcEvento={tcEvento} />
-                  </span>
-                </td>
-                {puedeCargar && <td>{acciones({
-                  movimiento: i, datos: { clase: "cobro", tipo: i.tipo },
-                  etiqueta: etiquetas.get(i.id) ?? i.tipo, editar: true, eliminar: true,
-                })}</td>}
+      {ingresos.length === 0 ? (
+        <div className="table-wrap"><EmptyState compact title="Todavía no hay cobros registrados" /></div>
+      ) : (
+        <div className="table-wrap is-scroll" tabIndex={0} role="region" aria-label="Cobros registrados">
+          <table className="table table-compact table-stack">
+            <thead>
+              <tr>
+                <th>Concepto</th>
+                <th>Fecha / forma de pago</th>
+                <th>Factura</th>
+                <th className="num">Monto</th>
+                {puedeCargar && <th><span className="sr-only">Acciones</span></th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="flex flex-wrap justify-end gap-x-6 gap-y-1 text-[13px] text-neutral-500">
-        <span>
-          Cobrado ARS{" "}
-          <strong className="tabular-nums text-neutral-900">{formatMonto(totalArs, "ARS")}</strong>
-        </span>
-        {totalUsd > 0 && (
-          <span>
-            Cobrado USD{" "}
-            <strong className="tabular-nums text-neutral-900">{formatMonto(totalUsd, "USD")}</strong>
-          </span>
-        )}
-      </p>
-    </div>
+            </thead>
+            <tbody>
+              {ordenados.map((i) => (
+                <tr key={i.id}>
+                  <td data-primary>
+                    <span className="cell-main">{etiquetas.get(i.id) ?? i.tipo}</span>
+                    <span className={"cell-sub cell-truncate" + (i.concepto ? "" : " cell-muted")} title={i.concepto ?? undefined}>{i.concepto || "—"}</span>
+                  </td>
+                  <td data-label="Fecha / forma de pago" className="tabular-nums">
+                    <div>
+                      <span className="cell-main whitespace-nowrap">{fechaArgentina(i.fecha).split("-").reverse().join("/")}</span>
+                      <span className={"cell-sub" + (i.metodoPago ? "" : " cell-muted")}>{metodos[i.metodoPago ?? ""] ?? i.metodoPago ?? "—"}</span>
+                    </div>
+                  </td>
+                  <td data-label="Factura"><span className={i.numeroFactura ? "cell-truncate" : "cell-muted"} title={i.numeroFactura ?? undefined}>{i.numeroFactura || "—"}</span></td>
+                  <td data-label="Monto" className="num font-semibold">
+                    <div>
+                      <span className={i.monto === 0 ? "cell-muted" : i.monto < 0 ? "cell-neg" : undefined}>
+                        {i.monto === 0 ? "—" : formatMonto(i.monto, monedaDeMetodo(i.metodoPago))}
+                      </span>
+                      <TcDetalle monto={i.monto} metodoPago={i.metodoPago} tipoCambio={i.tipoCambio} tcEvento={tcEvento} />
+                    </div>
+                  </td>
+                  {puedeCargar && <td className="cell-actions">{acciones({
+                    movimiento: i, datos: { clase: "cobro", tipo: i.tipo },
+                    etiqueta: etiquetas.get(i.id) ?? i.tipo, editar: true, eliminar: true,
+                  })}</td>}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              {totales.map(({ moneda, monto }) => (
+                <tr key={moneda}>
+                  <th scope="row" colSpan={3}>Cobrado {moneda}</th>
+                  <td className="num"><span className={monto === 0 ? "cell-muted" : monto < 0 ? "cell-neg" : undefined}>
+                    {monto === 0 ? "—" : formatMonto(monto, moneda)}
+                  </span></td>
+                  {puedeCargar && <td />}
+                </tr>
+              ))}
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

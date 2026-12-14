@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import type { Prisma } from "@prisma/client";
 import { useRouter } from "next/navigation";
+import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeading } from "@/components/layout/section-heading";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Alert } from "@/components/ui/alert";
@@ -243,50 +244,52 @@ export function UsuariosManager({ usuarios }: { usuarios: Usuario[] }) {
 
         <section className="min-w-0 space-y-3">
           <SectionHeading title="Usuarios registrados" />
-          <div className="table-wrap">
-            <table className="table table-stack w-full table-fixed">
-              <thead>
-                <tr><th className="w-[34%]">Usuario</th><th>Rol</th><th>Estado</th><th>Acceso</th><th className="w-16"><span className="sr-only">Acciones</span></th></tr>
-              </thead>
-              <tbody>
-                {usuarios.map((usuario) => (
-                  <tr key={usuario.id}>
-                    <td data-primary className="wrap-anywhere">
-                      <p className="font-medium text-neutral-900">{usuario.name || usuario.email}</p>
-                      {usuario.name && <p className="text-xs text-neutral-500">{usuario.email}</p>}
-                    </td>
-                    <td data-label="Rol">{usuario.role === "ADMIN" ? "Administrador" : "Empleado"}</td>
-                    <td data-label="Estado"><Badge tono={usuario.activo ? "success" : "neutral"}>{usuario.activo ? "Activo" : "Inactivo"}</Badge></td>
-                    <td data-label="Acceso">
-                      <div>
-                        {ACCESO[usuario.estado]}
-                        {usuario.estado === "PENDIENTE" && usuario.accesoTemporalExpiraAt && (
-                          <p className="text-xs text-neutral-500">Vence {fechaExpiracion(usuario.accesoTemporalExpiraAt)}</p>
-                        )}
-                      </div>
-                    </td>
-                    <td className="text-right">
-                      <ActionMenu
-                        label={`Acciones de ${usuario.name || usuario.email}`}
-                        triggerClassName="icon-btn icon-btn-md"
-                        items={[
-                          { label: usuario.esActual ? "Ver permisos" : "Editar permisos", onSelect: () => abrirPermisos(usuario), disabled: bloqueado },
-                          ...(!usuario.esActual ? [
-                            { label: "Cambiar rol", onSelect: () => cambiarRol(usuario), disabled: bloqueado },
-                            ...(usuario.activo ? [{
-                              label: usuario.estado === "ACTIVO" ? "Restablecer acceso" : "Generar nueva clave",
-                              onSelect: () => generarAcceso(usuario),
-                              disabled: bloqueado,
-                            }] : []),
-                            { label: usuario.activo ? "Desactivar" : "Reactivar", onSelect: () => cambiarEstado(usuario), danger: usuario.activo, disabled: bloqueado },
-                          ] : []),
-                        ]}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="table-wrap is-scroll" role="region" aria-label="Usuarios registrados" tabIndex={0}>
+            {usuarios.length === 0 ? <EmptyState compact title="Todavía no hay usuarios registrados" /> : (
+              <table className="table table-stack">
+                <thead>
+                  <tr><th>Usuario / rol</th><th>Estado y acceso</th><th><span className="sr-only">Acciones</span></th></tr>
+                </thead>
+                <tbody>
+                  {usuarios.map((usuario) => (
+                    <tr key={usuario.id}>
+                      <td data-primary>
+                        <span className="cell-main cell-truncate" title={usuario.name || usuario.email}>{usuario.name || usuario.email}</span>
+                        {usuario.name && <span className="cell-sub cell-truncate" title={usuario.email}>{usuario.email}</span>}
+                        <span className="cell-sub">{usuario.role === "ADMIN" ? "Administrador" : "Empleado"}</span>
+                      </td>
+                      <td data-label="Estado y acceso">
+                        <div>
+                          <Badge tono={usuario.activo ? "success" : "neutral"}>{usuario.activo ? "Activo" : "Inactivo"}</Badge>
+                          <span className="cell-sub">{ACCESO[usuario.estado]}</span>
+                          {usuario.estado === "PENDIENTE" && usuario.accesoTemporalExpiraAt && (
+                            <span className="cell-sub">Vence {fechaExpiracion(usuario.accesoTemporalExpiraAt)}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="cell-actions">
+                        <ActionMenu
+                          label={`Acciones de ${usuario.name || usuario.email}`}
+                          triggerClassName="icon-btn icon-btn-md"
+                          items={[
+                            { label: usuario.esActual ? "Ver permisos" : "Editar permisos", onSelect: () => abrirPermisos(usuario), disabled: bloqueado },
+                            ...(!usuario.esActual ? [
+                              { label: "Cambiar rol", onSelect: () => cambiarRol(usuario), disabled: bloqueado },
+                              ...(usuario.activo ? [{
+                                label: usuario.estado === "ACTIVO" ? "Restablecer acceso" : "Generar nueva clave",
+                                onSelect: () => generarAcceso(usuario),
+                                disabled: bloqueado,
+                              }] : []),
+                              { label: usuario.activo ? "Desactivar" : "Reactivar", onSelect: () => cambiarEstado(usuario), danger: usuario.activo, disabled: bloqueado },
+                            ] : []),
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
         </section>
       </div>

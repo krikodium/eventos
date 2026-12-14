@@ -58,20 +58,20 @@ en `globals.css`.
 - [ ] A 360px no hay desborde de página (`.table-stack` o scroll interno).
 - [ ] El estado vacío es un `EmptyState compact`.
 
-## 4. Inventario (a revisar después de integrar las ramas de Codex)
+## 4. Inventario
 
-| Tabla | Archivo | Densidad | Pendiente principal |
+| Tabla | Archivo | Densidad | Aplicado y pendientes |
 |---|---|---|---|
-| Cobros del evento | `eventos/evento-detalle.tsx` | compacta | fecha+método en una celda, tfoot ARS/USD |
-| Resumen de movimientos | `eventos/resumen-movimientos-evento.tsx` | compacta | grupos por fuente con `table-group`, subtotales |
-| Pagos a proveedores | `eventos/pagos-proveedores.tsx` | compacta | proveedor + rubro en una celda, TC como sub |
-| Compromisos de proveedor | `eventos/compromisos-proveedor-empleado.tsx` | compacta | estado como Badge, saldo en rose si > 0 |
-| Estado de proveedores | `eventos/estado-proveedores-evento.tsx` | compacta | barra de progreso plana |
-| Caja chica | `eventos/caja-chica-form.tsx` | compacta | ingreso/egreso con signo, no con color solo |
-| Gastos del evento | `eventos/resumen-gastos-evento.tsx` | normal | rubros como grupos |
-| Planilla de utileros | `eventos/planilla-utileros.tsx` | compacta | sticky col, ceros atenuados |
-| Calendario (lista) | `dashboard/calendario-eventos.tsx` | normal | — |
-| Proveedores | `proveedores/proveedores-manager.tsx` | normal | contacto como sub |
-| Usuarios | `usuarios/usuarios-manager.tsx` | normal | rol + estado como sub/Badge |
-| Rendición | `reportes/rendicion-view.tsx` | compacta | ya usa grupos; unificar con `.table` |
-| Reportes | `reportes/reportes-view.tsx` | normal | tfoot por moneda |
+| Cobros del evento | `eventos/evento-detalle.tsx` | compacta | ~~Fecha y método juntos, totales ARS/USD en el pie~~. |
+| Resumen de movimientos | `eventos/resumen-movimientos-evento.tsx` | compacta | ~~Grupos por fuente, subtotales por moneda, saldo cronológico~~. |
+| Pagos a proveedores | `eventos/pagos-proveedores.tsx` | compacta | ~~Proveedor y rubro juntos, TC bajo el monto USD~~. |
+| Compromisos de proveedor | `eventos/compromisos-proveedor-empleado.tsx` | compacta | ~~Estado como Badge~~. Pendiente: saldo por cotización. La vista operativa recibe el monto acordado y el estado. |
+| Estado de proveedores | `eventos/estado-proveedores-evento.tsx` | compacta | ~~Barra de progreso plana y totales por moneda~~. |
+| Caja chica | `eventos/caja-chica-form.tsx` | compacta | ~~Ingresos y egresos con signo, saldos por moneda~~. |
+| Gastos del evento | `eventos/resumen-gastos-evento.tsx` | normal | ~~Rubros como grupos~~. |
+| Planilla de utileros | `eventos/planilla-utileros.tsx` | compacta | ~~Primera columna fija, ceros atenuados~~. |
+| Calendario (lista) | `dashboard/calendario-eventos.tsx` | normal | ~~Agenda de día y mes en tabla con grupos por fecha~~. |
+| Proveedores | `proveedores/proveedores-manager.tsx` | normal | ~~Contacto debajo del proveedor. Rubros con el mismo patrón~~. |
+| Usuarios | `usuarios/usuarios-manager.tsx` | normal | ~~Rol debajo del usuario, estado como Badge~~. |
+| Rendición | `reportes/rendicion-view.tsx` | compacta | ~~Matriz con clases comunes, rubros agrupados y totales en el pie~~. |
+| Reportes | `reportes/reportes-view.tsx` | normal | ~~Evento y cliente juntos, pie en ARS con los totales del período~~. |

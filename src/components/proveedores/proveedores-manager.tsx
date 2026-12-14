@@ -157,25 +157,25 @@ export function ProveedoresManager({
             )
           )} />
           <input type="search" aria-label="Buscar proveedores" placeholder="Buscar por nombre, rubro, contacto o CUIT" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="max-w-md" />
-          <div className="table-wrap">
+          <div className="table-wrap is-scroll" role="region" aria-label="Proveedores" tabIndex={0}>
             {filtrados.length === 0 ? (
               <EmptyState compact title={proveedores.length ? "Sin coincidencias" : "Todavía no hay proveedores"} description={proveedores.length ? "Probá con otra búsqueda." : undefined} />
             ) : (
               <table className="table table-stack">
-                <thead><tr><th>Proveedor</th><th>Rubro</th><th>Contacto</th><th>CUIT</th>{puedeEditar && <><th className="num">Movimientos</th><th><span className="sr-only">Acciones</span></th></>}</tr></thead>
+                <thead><tr><th>Proveedor / contacto</th><th>Rubro</th><th className="num">CUIT</th>{puedeEditar && <><th className="num">Movimientos</th><th><span className="sr-only">Acciones</span></th></>}</tr></thead>
                 <tbody>
                   {filtrados.map((p) => (
                     <tr key={p.id}>
-                      <td data-primary className="wrap-anywhere">
-                        <p className="font-medium text-neutral-900">{p.nombre}</p>
-                        {p.razonSocial && <p className="text-xs text-neutral-500">{p.razonSocial}</p>}
+                      <td data-primary>
+                        <span className="cell-main cell-truncate" title={p.nombre}>{p.nombre}</span>
+                        {p.razonSocial && <span className="cell-sub cell-truncate" title={p.razonSocial}>{p.razonSocial}</span>}
+                        <span className={"cell-sub cell-truncate" + (p.contacto ? "" : " cell-muted")} title={p.contacto ?? undefined}>{p.contacto || "—"}</span>
                       </td>
-                      <td data-label="Rubro" className="wrap-anywhere">{p.rubroNombre}</td>
-                      <td data-label="Contacto" className="wrap-anywhere">{p.contacto ?? "—"}</td>
-                      <td data-label="CUIT">{p.cuit ?? "—"}</td>
+                      <td data-label="Rubro"><span className={p.rubroNombre ? "cell-truncate" : "cell-muted"} title={p.rubroNombre}>{p.rubroNombre || "—"}</span></td>
+                      <td data-label="CUIT" className="num">{p.cuit || <span className="cell-muted">—</span>}</td>
                       {puedeEditar && <>
-                        <td data-label="Movimientos" className="num">{p.movimientos}</td>
-                        <td className="text-right">
+                        <td data-label="Movimientos" className="num">{p.movimientos || <span className="cell-muted">—</span>}</td>
+                        <td className="cell-actions">
                           <ActionMenu label={`Acciones de ${p.nombre}`} triggerClassName="icon-btn icon-btn-md" items={[
                             { label: "Editar", onSelect: () => abrirProveedor(p), disabled: bloqueado },
                             {
@@ -197,7 +197,7 @@ export function ProveedoresManager({
           <SectionHeading title="Rubros" actions={puedeEditar && (
             <Button disabled={bloqueado} onClick={() => setRubroForm({ nombre: "" })}>Nuevo rubro</Button>
           )} />
-          <div className="table-wrap">
+          <div className="table-wrap is-scroll" role="region" aria-label="Rubros" tabIndex={0}>
             {rubros.length === 0 ? (
               <EmptyState compact title="Todavía no hay rubros" />
             ) : (
@@ -208,11 +208,11 @@ export function ProveedoresManager({
                     const enUso = rubro.proveedores > 0 || rubro.pagos > 0;
                     return (
                       <tr key={rubro.id}>
-                        <td data-primary className="wrap-anywhere font-medium">{rubro.nombre}</td>
-                        <td data-label="Proveedores" className="num">{rubro.proveedores}</td>
+                        <td data-primary><span className="cell-main cell-truncate" title={rubro.nombre}>{rubro.nombre}</span></td>
+                        <td data-label="Proveedores" className="num">{rubro.proveedores || <span className="cell-muted">—</span>}</td>
                         {puedeEditar && <>
-                          <td data-label="Pagos" className="num">{rubro.pagos}</td>
-                          <td className="text-right">
+                          <td data-label="Pagos" className="num">{rubro.pagos || <span className="cell-muted">—</span>}</td>
+                          <td className="cell-actions">
                             <ActionMenu label={`Acciones de ${rubro.nombre}`} triggerClassName="icon-btn icon-btn-md" items={[
                               { label: "Renombrar", onSelect: () => { setError(""); setRubroForm(rubro); }, disabled: bloqueado },
                               { label: enUso ? "Eliminar (rubro en uso)" : "Eliminar", onSelect: () => eliminarRubro(rubro), danger: true, disabled: bloqueado || enUso },

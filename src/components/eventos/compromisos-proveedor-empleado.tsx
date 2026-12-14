@@ -3,6 +3,7 @@
 import { fechaArgentina, hoyInput } from "@/lib/fechas";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Badge } from "@/components/ui/estado-badge";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -33,10 +34,10 @@ export type CompromisoResumen = {
   fechaVencimiento?: Date | null;
 };
 
-const ESTADO: Record<EstadoCompromiso, { label: string; clase: string }> = {
-  PENDIENTE: { label: "Pendiente", clase: "badge badge-warning" },
-  PARTE_PAGA: { label: "Parte paga", clase: "badge badge-accent" },
-  PAGADO: { label: "Pagado", clase: "badge badge-success" },
+const ESTADO: Record<EstadoCompromiso, { label: string; tono: "warning" | "success" }> = {
+  PENDIENTE: { label: "Pendiente", tono: "warning" },
+  PARTE_PAGA: { label: "Parte paga", tono: "warning" },
+  PAGADO: { label: "Pagado", tono: "success" },
 };
 
 type Proveedor = { id: string; nombre: string; rubroNombre: string };
@@ -201,13 +202,14 @@ export function CompromisosProveedorEmpleado({
         </section>
       )}
 
+      <SectionHeading title="Cotizaciones de proveedores" />
       {items.length > 0 ? (
-        <div className="table-wrap">
-          <table className="table table-stack">
+        <div className="table-wrap is-scroll" tabIndex={0} role="region" aria-label="Cotizaciones de proveedores">
+          <table className="table table-compact table-stack">
             <thead>
               <tr>
+                <th>Proveedor / rubro</th>
                 <th>Fecha</th>
-                <th>Proveedor</th>
                 <th>Concepto</th>
                 <th>Estado</th>
                 <th>Fecha límite</th>
@@ -218,21 +220,22 @@ export function CompromisosProveedorEmpleado({
             <tbody>
               {items.map((row) => (
                 <tr key={row.id}>
-                  <td data-label="Fecha" className="tabular-nums">{fechaArgentina(row.fecha).split("-").reverse().join("/")}</td>
-                  <td data-primary className="break-words">
-                    <p className="font-medium text-neutral-900">{row.proveedorNombre}</p>
-                    <p className="text-xs text-neutral-500">{row.rubroNombre}</p>
+                  <td data-primary>
+                    <span className="cell-main cell-truncate" title={row.proveedorNombre}>{row.proveedorNombre}</span>
+                    <span className="cell-sub cell-truncate" title={row.rubroNombre}>{row.rubroNombre}</span>
                   </td>
-                  <td data-label="Concepto"><span className="min-w-0 break-words">{row.concepto || "—"}</span>
+                  <td data-label="Fecha" className="tabular-nums whitespace-nowrap">{fechaArgentina(row.fecha).split("-").reverse().join("/")}</td>
+                  <td data-label="Concepto"><span className={row.concepto ? "cell-truncate" : "cell-muted"} title={row.concepto ?? undefined}>{row.concepto || "—"}</span></td>
+                  <td data-label="Estado"><Badge tono={ESTADO[row.estado].tono}>{ESTADO[row.estado].label}</Badge></td>
+                  <td data-label="Fecha límite" className="tabular-nums whitespace-nowrap">
+                    {row.fechaVencimiento ? fechaArgentina(row.fechaVencimiento).split("-").reverse().join("/") : <span className="cell-muted">—</span>}
                   </td>
-                  <td data-label="Estado">
-                    <span className={ESTADO[row.estado].clase}>{ESTADO[row.estado].label}</span>
+                  <td data-label="Monto acordado" className="num font-semibold">
+                    <span className={row.montoTotal === 0 ? "cell-muted" : row.montoTotal < 0 ? "cell-neg" : undefined}>
+                      {row.montoTotal === 0 ? "—" : formatMonto(row.montoTotal, monedaDeMetodo(row.metodoPago))}
+                    </span>
                   </td>
-                  <td data-label="Fecha límite">{row.fechaVencimiento ? fechaArgentina(row.fechaVencimiento).split("-").reverse().join("/") : "Sin fecha límite"}</td>
-                  <td data-label="Monto acordado" className="num font-semibold text-neutral-900">
-                    {formatMonto(row.montoTotal, monedaDeMetodo(row.metodoPago))}
-                  </td>
-                  {(puedeCargar || puedeEliminar) && <td>{acciones({
+                  {(puedeCargar || puedeEliminar) && <td className="cell-actions">{acciones({
                     movimiento: { ...row, monto: row.montoTotal },
                     datos: { clase: "cotizacion", fechaVencimiento: row.fechaVencimiento },
                     etiqueta: "Cotización de " + row.proveedorNombre,
@@ -244,7 +247,7 @@ export function CompromisosProveedorEmpleado({
           </table>
         </div>
       ) : (
-        <div className="surface"><EmptyState compact title="Todavía no hay cotizaciones para este evento" /></div>
+        <div className="table-wrap"><EmptyState compact title="Todavía no hay cotizaciones para este evento" /></div>
       )}
     </div>
   );
