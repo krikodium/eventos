@@ -12,6 +12,7 @@
     "lint": "eslint",
     "check:cartera": "tsx scripts/check-cartera.ts",
     "check:registro": "tsx scripts/check-registro-rendicion.ts",
+    "check:ruta-interna": "tsx scripts/check-ruta-interna.ts",
     "check:backend": "tsx scripts/check-backend.ts",
     "db:validate": "prisma validate",
     "postinstall": "prisma generate",

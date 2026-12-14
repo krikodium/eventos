@@ -73,26 +73,29 @@ async function leerAgendaProveedores(ahora: Date, hoy: string, mes: string) {
   ventanaInicio.setUTCMonth(ventanaInicio.getUTCMonth() - 3);
   ventanaFin.setUTCMonth(ventanaFin.getUTCMonth() + 7);
   const cotizacionesDelMes = { rol: ROL_COMPROMISO, OR: intervalosArgentina(inicio, fin).map(fechaVencimiento => ({ fechaVencimiento })) };
-  // Deuda que no puede quedar afuera por la ventana: cotizaciones vencidas antes
-  // de HOY (no del mes visible) o sin vencimiento, de cualquier evento, con saldo.
+  // Deuda que no puede quedar afuera por la ventana: cotizaciones vencidas o por
+  // vencer respecto de HOY (no del mes visible) o sin vencimiento, de cualquier evento, con saldo.
   // El saldo se filtra en la base para no levantar todo el histórico. Es
   // conservador: solo descuenta pagos del mismo proveedor y la misma moneda con
   // métodos conocidos; el saldo exacto lo calcula agendaEvento en memoria.
-  const inicioDeHoy = new Date(`${hoy}T00:00:00Z`);
+  // Hoy + 8 días: cubre también "vence hoy" y "próximos 7 días" al mirar otro mes.
+  const corte = new Date(`${hoy}T00:00:00Z`);
+  corte.setUTCDate(corte.getUTCDate() + 8);
   const pendientes = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT c."id"
     FROM "PagoProveedor" c
     LEFT JOIN "PagoProveedor" p
       ON p."compromisoId" = c."id"
+     AND p."eventoId" = c."eventoId"
      AND p."rol" = ${ROL_MOVIMIENTO}
      AND p."proveedorId" = c."proveedorId"
      AND (CASE WHEN p."metodoPago" IN ('TRANSF_USD', 'EFECTIVO_USD') THEN 'USD'
                WHEN p."metodoPago" IN ('TRANSF_ARS', 'EFECTIVO_ARS', 'EFECTIVO', 'TRANSFERENCIA') THEN 'ARS' END)
        = (CASE WHEN c."metodoPago" LIKE '%USD' THEN 'USD' ELSE 'ARS' END)
     WHERE c."rol" = ${ROL_COMPROMISO}
-      AND (c."fechaVencimiento" IS NULL OR c."fechaVencimiento" < ${inicioDeHoy})
+      AND (c."fechaVencimiento" IS NULL OR c."fechaVencimiento" < ${corte})
     GROUP BY c."id", c."monto"
-    HAVING c."monto" - COALESCE(SUM(p."monto"), 0) >= 0.005`);
+    HAVING ROUND(c."monto"::numeric, 2) - COALESCE(SUM(ROUND(p."monto"::numeric, 2)), 0) > 0`);
   const idsPendientes = pendientes.map(fila => fila.id);
   const ventanaEventos = intervalosArgentina(ventanaInicio, ventanaFin);
   // Mismo predicado que la consulta (incluye la medianoche UTC histórica).
