@@ -191,7 +191,8 @@ no viene con el rol (como con la lista de emails anterior).
   - `eventosPermisos`: objeto **parcial** `{ clave: boolean }`, se mezcla con lo
     guardado; claves desconocidas se ignoran. A un ADMIN solo se le puede
     cambiar `navReportes` (otra clave → 400). Aplica en el próximo request del
-    usuario, sin re-login.
+    usuario, sin re-login. Nadie cambia sus propios permisos (400) y `navReportes`
+    solo lo otorga o lo quita quien ya lo tiene (403).
   - `role`: `"ADMIN" | "EMPLEADO"`. Corta las sesiones del usuario. Al promover
     a ADMIN sin `navReportes` guardado ni enviado, queda en `false`.
   - `activo`: `boolean`. `false` = no puede entrar y su sesión se corta en el

@@ -107,9 +107,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         for (const k of PERMISO_KEYS) {
           if (typeof guardados[k] === "boolean") limpios[k] = guardados[k] as boolean;
         }
-        // Finanzas (montos globales) solo lo otorga quien ya lo tiene.
-        if (permisosEntrada.navReportes === true && limpios.navReportes !== true) {
-          exigirPermiso(s.permisos.navReportes, "Solo quien ve Finanzas y Reportes puede otorgar ese permiso");
+        // Finanzas (montos globales) solo lo otorga o lo quita quien ya lo tiene.
+        // Quitarlo también: sin Finanzas, permitiría después restablecer ese acceso.
+        if (permisosEntrada.navReportes !== undefined && permisosEntrada.navReportes !== (limpios.navReportes === true)) {
+          exigirPermiso(s.permisos.navReportes, "Solo quien ve Finanzas y Reportes puede cambiar ese permiso");
         }
         data.eventosPermisos = { ...limpios, ...permisosEntrada };
       }

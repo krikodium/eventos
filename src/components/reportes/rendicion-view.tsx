@@ -88,7 +88,8 @@ const METODO: Record<string, string> = {
 const num = (v: number) => v.toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
 function celda(v: number | null, tipo?: Fila["tipo"]) {
-  if (v === null || v === 0) return <span className="cell-muted">—</span>;
+  // En resultados y márgenes, 0 es un dato: "—" queda solo para lo que no se pudo calcular.
+  if (v === null || (v === 0 && tipo !== "resultado" && tipo !== "pct")) return <span className="cell-muted">—</span>;
   const texto = tipo === "pct" ? (v * 100).toFixed(1) + "%" : "$ " + num(v);
   return <span className={v < 0 ? "cell-neg" : undefined}>{texto}</span>;
 }

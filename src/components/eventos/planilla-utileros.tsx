@@ -389,7 +389,7 @@ function TotalesPorMoneda({ ars, usd }: { ars: Importe; usd: Importe }) {
 
 function Saldo({ monto, pagoSinMoneda }: { monto: Importe | null; pagoSinMoneda: boolean }) {
   if (monto === null) return <span className="text-neutral-600">{pagoSinMoneda ? "Revisar moneda" : "Falta TC"}</span>;
-  if (monto.isNegative()) return <span className="cell-neg">A favor {fmt(monto)}</span>;
+  if (monto.isNegative()) return <span className="cell-neg">A favor {fmt(monto.abs())}</span>;
   return montoPlanilla(monto);
 }
 
