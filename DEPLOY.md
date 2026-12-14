@@ -15,7 +15,7 @@ que los necesita.
 
 Todos son idempotentes **salvo el paso 2**, que es destructivo (ver abajo).
 
-> **Producción (base existente): correr solo los pasos pendientes, hoy 8 → 16.**
+> **Producción (base existente): al 2026-12-14 están aplicados los pasos 1 a 16; no hay pendientes.**
 > Nunca volver a correr el paso 2.
 
 ### Lista completa, en orden
