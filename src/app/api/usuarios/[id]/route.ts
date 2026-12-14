@@ -7,6 +7,7 @@ import {
   PERMISO_KEYS,
   PERMISOS_CONFIGURABLES_EN_ADMIN,
   type EventosPermisoKey,
+  resolvePermisos,
 } from "@/lib/permisos";
 import { exigirPermiso, sesionApi } from "@/lib/sesion-api";
 
@@ -109,7 +110,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         }
         // Finanzas (montos globales) solo lo otorga o lo quita quien ya lo tiene.
         // Quitarlo también: sin Finanzas, permitiría después restablecer ese acceso.
-        if (permisosEntrada.navReportes !== undefined && permisosEntrada.navReportes !== (limpios.navReportes === true)) {
+        // Se compara contra el valor efectivo: un ADMIN sin valor guardado lo tiene.
+        const finanzasActual = resolvePermisos(target.role, target.eventosPermisos).navReportes;
+        if (permisosEntrada.navReportes !== undefined && permisosEntrada.navReportes !== finanzasActual) {
           exigirPermiso(s.permisos.navReportes, "Solo quien ve Finanzas y Reportes puede cambiar ese permiso");
         }
         data.eventosPermisos = { ...limpios, ...permisosEntrada };
