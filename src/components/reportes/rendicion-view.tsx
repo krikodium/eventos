@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { SectionHeading } from "@/components/layout/section-heading";
 import { Segmented } from "@/components/ui/segmented";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Alert } from "@/components/ui/alert";
@@ -87,9 +88,9 @@ const METODO: Record<string, string> = {
 const num = (v: number) => v.toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
 function celda(v: number | null, tipo?: Fila["tipo"]) {
-  if (v === null) return <span className="text-neutral-500">—</span>;
-  if (tipo === "pct") return `${(v * 100).toFixed(1)}%`;
-  return num(v);
+  if (v === null || v === 0) return <span className="cell-muted">—</span>;
+  const texto = tipo === "pct" ? (v * 100).toFixed(1) + "%" : "$ " + num(v);
+  return <span className={v < 0 ? "cell-neg" : undefined}>{texto}</span>;
 }
 
 const fechaCorta = (iso: string) =>
@@ -148,9 +149,9 @@ export function RendicionView() {
       key: e.id,
       tituloTexto: `${e.nombre} ${fechaCorta(e.fecha)}`,
       titulo: (
-        <Link href={`/eventos/${e.id}`} className="rendicion-evento" title={`${e.cliente} · ${estadoEvento(e.estado).label}`}>
-          <span className="block truncate">{e.nombre}</span>
-          <span className="block text-xs font-normal text-neutral-500">
+        <Link href={`/eventos/${e.id}`} className="rendicion-evento flex min-h-10 flex-col justify-center" title={`${e.cliente} · ${estadoEvento(e.estado).label}`}>
+          <span className="cell-main cell-truncate">{e.nombre}</span>
+          <span className="cell-sub">
             {fechaCorta(e.fecha)}
             {e.movimientosUsdSinTc > 0 && <span className="ml-1 text-amber-800">· falta TC</span>}
           </span>
@@ -167,7 +168,7 @@ export function RendicionView() {
       titulo: (
         <span className="block">
           {MESES[m.mes - 1]}
-          <span className="block text-xs font-normal text-neutral-500">
+          <span className="cell-sub">
             {m.eventosIncluidos + m.eventosExcluidos === 0
               ? "sin eventos"
               : `${m.eventosIncluidos} evento${m.eventosIncluidos === 1 ? "" : "s"}`}
@@ -379,32 +380,41 @@ export function RendicionView() {
             </Alert>
           )}
 
+          <SectionHeading title="Detalle de rendición" />
           {data.eventos.length === 0 ? (
-            <div className="surface"><EmptyState compact title={`No hay eventos en ${data.anio}`} /></div>
+            <div className="table-wrap"><EmptyState compact title={`No hay eventos en ${data.anio}`} /></div>
           ) : (
-            <div className="rendicion-wrap max-w-full" role="region" aria-label="Matriz de rendición" tabIndex={0}>
-              <table className="rendicion">
+            <div className="table-wrap is-scroll" role="region" aria-label="Matriz de rendición" tabIndex={0}>
+              <table className="table table-compact rendicion">
                 <caption className="sr-only">
                   Rendición de eventos {data.anio}, importes en pesos
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col" className="rendicion-label">
+                    <th scope="col" className="cell-sticky rendicion-label">
                       <span className="text-xs font-medium text-neutral-500">
                         {vista === "meses" ? "Por mes del evento · ARS" : "Importes en ARS"}
                       </span>
                     </th>
                     {columnas.map((c) => (
-                      <th key={c.key} scope="col">
+                      <th key={c.key} scope="col" className="num">
                         {c.titulo}
                       </th>
                     ))}
-                    <th scope="col" className="rendicion-total">Total {data.anio}</th>
+                    <th scope="col" className="num rendicion-total">Total {data.anio}</th>
                   </tr>
                 </thead>
-                <Seccion titulo="Ingresos (ventas)" filas={filasIngresos} columnas={columnas} total={data.total} />
-                <Seccion titulo="Costo de ventas" filas={filasCosto} columnas={columnas} total={data.total} />
-                <Seccion titulo="Resultado" filas={filasResultado} columnas={columnas} total={data.total} />
+                {data.verPresupuesto && (
+                  <Seccion titulo="Ingresos (ventas)" filas={filasIngresos.filter(f => f.tipo !== "total")} columnas={columnas} total={data.total} />
+                )}
+                <Seccion titulo="Costo de ventas" filas={filasCosto.filter(f => f.tipo !== "total")} columnas={columnas} total={data.total} />
+                <tfoot>
+                  {[
+                    ...filasIngresos.filter(f => f.tipo === "total"),
+                    ...filasCosto.filter(f => f.tipo === "total"),
+                    ...filasResultado,
+                  ].map(fila => <FilaRendicion key={fila.key} fila={fila} columnas={columnas} total={data.total} />)}
+                </tfoot>
               </table>
             </div>
           )}
@@ -427,33 +437,24 @@ function Seccion({
 }) {
   return (
     <tbody>
-      <tr className="rendicion-seccion">
-        <th scope="rowgroup" colSpan={columnas.length + 2}>
-          <span>{titulo}</span>
-        </th>
+      <tr className="table-group">
+        <th scope="rowgroup" colSpan={columnas.length + 2}><span>{titulo}</span></th>
       </tr>
-      {filas.map((f) => {
-        const vTotal = f.valor(total);
-        return (
-          <tr key={f.key} className={f.tipo ? `is-${f.tipo}` : undefined}>
-            <th scope="row" className="rendicion-label">
-              {f.label}
-            </th>
-            {columnas.map((c) => {
-              const v = f.valor(c.valores);
-              const negativo = f.tipo === "resultado" && v !== null && v < 0;
-              return (
-                <td key={c.key} className={`${negativo ? "text-rose-700" : ""} ${c.excluido ? "is-excluido" : ""}`}>
-                  {celda(v, f.tipo)}
-                </td>
-              );
-            })}
-            <td className={`rendicion-total ${f.tipo === "resultado" && (vTotal ?? 0) < 0 ? "text-rose-700" : ""}`}>
-              {celda(vTotal, f.tipo)}
-            </td>
-          </tr>
-        );
-      })}
+      {filas.map(fila => <FilaRendicion key={fila.key} fila={fila} columnas={columnas} total={total} />)}
     </tbody>
+  );
+}
+
+function FilaRendicion({ fila, columnas, total }: { fila: Fila; columnas: Columna[]; total: Valores }) {
+  return (
+    <tr>
+      <th scope="row" className="cell-sticky rendicion-label"><span className="cell-truncate max-w-32 sm:max-w-none" title={fila.label}>{fila.label}</span></th>
+      {columnas.map(c => (
+        <td key={c.key} className={c.excluido ? "num is-excluido" : "num"}>
+          {celda(fila.valor(c.valores), fila.tipo)}
+        </td>
+      ))}
+      <td className="num rendicion-total">{celda(fila.valor(total), fila.tipo)}</td>
+    </tr>
   );
 }

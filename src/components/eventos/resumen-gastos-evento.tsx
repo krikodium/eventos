@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SectionHeading } from "@/components/layout/section-heading";
 import { Alert } from "@/components/ui/alert";
 import { IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -45,6 +46,12 @@ function agrupar(movimientos: Movimiento[], campo: "rubro" | "proveedor") {
 
 type Grupo = ReturnType<typeof agrupar>[number];
 
+function montoGasto(monto: Grupo["monto"]) {
+  return <span className={monto.isZero() ? "cell-muted" : monto.isNegative() ? "cell-neg" : undefined}>
+    {monto.isZero() ? "—" : importeEvento(monto, "ARS")}
+  </span>;
+}
+
 function GraficoRubros({ data }: { data: Grupo[] }) {
   return (
     <div className="h-56 min-w-0">
@@ -88,53 +95,75 @@ export function ResumenGastosEvento({ pagos, diasUtileros, cajaChica, movimiento
   const total = movimientos.reduce((suma, fila) => suma.add(decimalEvento(fila.monto)), CERO);
   const rubros = agrupar(movimientos, "rubro");
   const proveedores = agrupar(movimientos, "proveedor");
+  const porRubro = new Map<string, Movimiento[]>();
+  for (const movimiento of movimientos) {
+    const grupo = porRubro.get(movimiento.rubro) ?? [];
+    grupo.push(movimiento);
+    porRubro.set(movimiento.rubro, grupo);
+  }
 
   return (
-    <div className="surface min-w-0 divide-y divide-neutral-200">
-      {(sinJornales || movimientosSinTc > 0) && <div className="space-y-2 p-4 sm:p-5">
+    <div className="min-w-0 space-y-4">
+      {(sinJornales || movimientosSinTc > 0) && <div className="space-y-2">
         {sinJornales && <Alert tone="info">El análisis excluye los jornales de utileros.</Alert>}
         {movimientosSinTc > 0 && <Alert tone="warning">
           {movimientosSinTc} {movimientosSinTc === 1 ? "movimiento quedó fuera del gráfico" : "movimientos quedaron fuera del gráfico"} por falta de tipo de cambio o moneda válida.
         </Alert>}
       </div>}
-      {movimientos.length === 0 ? <EmptyState compact title="Sin gastos para mostrar" /> : <>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-          <div>
-            <p className="text-sm text-neutral-500">Total de egresos en ARS</p>
-            <p className="text-xl font-semibold tabular-nums">{importeEvento(total, "ARS")}</p>
+      {movimientos.length > 0 && (
+        <div className="surface divide-y divide-neutral-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+            <div>
+              <p className="text-sm text-neutral-500">Total de egresos en ARS</p>
+              <p className="text-xl font-semibold tabular-nums">{importeEvento(total, "ARS")}</p>
+            </div>
+            <IconButton size="md" label="Ampliar gráficos de gastos" onClick={() => setAbierto(true)}>
+              <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M5 9V5h4m10 4V5h-4M5 15v4h4m10-4v4h-4" />
+              </svg>
+            </IconButton>
           </div>
-          <IconButton size="md" label="Ampliar gráficos de gastos" onClick={() => setAbierto(true)}>
-            <svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M5 9V5h4m10 4V5h-4M5 15v4h4m10-4v4h-4" />
-            </svg>
-          </IconButton>
+          <div className="grid min-w-0 gap-6 p-4 sm:p-5 lg:grid-cols-3">
+            <GraficoRubros data={rubros} />
+            <div className="min-w-0">
+              <h3 className="mb-2 text-sm font-semibold">Por rubro</h3>
+              <ListaGastos grupos={rubros} colorear />
+            </div>
+            <div className="min-w-0">
+              <h3 className="mb-2 text-sm font-semibold">Por proveedor</h3>
+              <ListaGastos grupos={proveedores} />
+            </div>
+          </div>
         </div>
-        <div className="grid min-w-0 gap-6 p-4 sm:p-5 lg:grid-cols-3">
-          <GraficoRubros data={rubros} />
-          <div className="min-w-0">
-            <h3 className="mb-2 text-sm font-semibold">Por rubro</h3>
-            <ListaGastos grupos={rubros} colorear />
-          </div>
-          <div className="min-w-0">
-            <h3 className="mb-2 text-sm font-semibold">Por proveedor</h3>
-            <ListaGastos grupos={proveedores} />
-          </div>
-        </div>
-        <div className="min-w-0">
-          <h3 className="px-4 py-3 text-sm font-semibold sm:px-5">Detalle de movimientos</h3>
-          <table className="table table-stack">
-            <thead><tr><th>Proveedor</th><th>Rubro</th><th className="num">Monto ARS</th></tr></thead>
-            <tbody>
-              {movimientos.map((m, i) => (
-                <tr key={i}>
-                  <td data-primary className="break-words font-medium">{m.proveedor}</td>
-                  <td data-label="Rubro"><span className="min-w-0 break-words">{m.rubro}</span></td>
-                  <td data-label="Monto ARS" className="num">{importeEvento(decimalEvento(m.monto), "ARS")}</td>
-                </tr>
+      )}
+      <section className="min-w-0 space-y-3">
+        <SectionHeading title="Detalle de gastos" />
+        {movimientos.length === 0 ? (
+          <div className="table-wrap"><EmptyState compact title="Sin gastos para mostrar" /></div>
+        ) : (
+          <div className="table-wrap is-scroll" tabIndex={0} role="region" aria-label="Detalle de gastos">
+            <table className="table table-stack">
+              <thead><tr><th scope="col">Proveedor</th><th scope="col" className="num">Monto ARS</th></tr></thead>
+              {rubros.map(({ name, monto }) => (
+                <tbody key={name}>
+                  <tr className="table-group">
+                    <th scope="rowgroup"><span className={name ? "cell-truncate" : "cell-muted"} title={name || undefined}>{name || "—"}</span></th>
+                    <td className="num" data-label="Subtotal ARS">{montoGasto(monto)}</td>
+                  </tr>
+                  {porRubro.get(name)?.map((m, i) => (
+                    <tr key={i}>
+                      <td data-primary><span className="cell-main cell-truncate" title={m.proveedor}>{m.proveedor}</span></td>
+                      <td data-label="Monto ARS" className="num">{montoGasto(decimalEvento(m.monto))}</td>
+                    </tr>
+                  ))}
+                </tbody>
               ))}
-            </tbody>
-          </table>
-        </div>
+              <tfoot><tr><th scope="row">Total ARS</th><td className="num">{montoGasto(total)}</td></tr></tfoot>
+            </table>
+          </div>
+        )}
+      </section>
+      {movimientos.length > 0 && (
         <Dialog open={abierto} onClose={() => setAbierto(false)} size="lg" title="Gráficos de gastos en ARS">
           {abierto && <div className="space-y-6">
             <div className="grid min-w-0 gap-4 sm:grid-cols-2 sm:items-center">
@@ -156,7 +185,7 @@ export function ResumenGastosEvento({ pagos, diasUtileros, cajaChica, movimiento
             </div>
           </div>}
         </Dialog>
-      </>}
+      )}
     </div>
   );
 }

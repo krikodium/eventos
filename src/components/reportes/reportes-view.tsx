@@ -102,6 +102,12 @@ function firstDayMonthsAgo(months: number) {
   return fechaArgentina(date);
 }
 
+function montoReporte(valor: number) {
+  return <span className={valor === 0 ? "cell-muted" : valor < 0 ? "cell-neg" : undefined}>
+    {valor === 0 ? "—" : formatMoney(valor)}
+  </span>;
+}
+
 function formatMoney(value: number) {
   return new Intl.NumberFormat("es-AR", {
     style: "currency",
@@ -587,24 +593,27 @@ function AnalisisFinanciero() {
 
           <section className="min-w-0 space-y-3">
             <SectionHeading title="Resultado por evento" description="Detalle de ingresos, costos y resultado en ARS." />
-            <div className="table-wrap">
+            <div className="table-wrap is-scroll" role="region" aria-label="Resultado por evento" tabIndex={0}>
               {cantidadEventos ? (
                 <table className="table table-stack">
-                  <thead><tr><th>Evento</th><th>Fecha</th>{["Ingresos", "Proveedores", "Utileros", "Caja chica", "Balance"].map((label) => <th key={label} className="num">{label}</th>)}</tr></thead>
+                  <thead><tr><th>Evento / cliente</th><th>Fecha</th>{["Ingresos", "Proveedores", "Utileros", "Caja chica", "Balance"].map((label) => <th key={label} className="num">{label}</th>)}</tr></thead>
                   <tbody>
                     {data.porEvento.map((evento) => {
                       const margenEvento = evento.ingresos > 0 ? (evento.balance / evento.ingresos) * 100 : 0;
                       return (
                         <tr key={evento.eventoId}>
-                          <td data-primary className="wrap-anywhere"><p className="font-medium">{evento.nombre}</p><p className="text-xs text-neutral-500">{evento.cliente}</p></td>
-                          <td data-label="Fecha">{formatDate(evento.fecha)}</td>
-                          <td data-label="Ingresos" className="num">{formatMoney(evento.ingresos)}</td>
-                          <td data-label="Proveedores" className="num">{formatMoney(evento.pagosProveedores)}</td>
-                          <td data-label="Utileros" className="num">{formatMoney(evento.utileros)}</td>
-                          <td data-label="Caja chica" className="num">{formatMoney(evento.cajaChica)}</td>
+                          <td data-primary>
+                            <span className="cell-main cell-truncate" title={evento.nombre}>{evento.nombre}</span>
+                            <span className="cell-sub cell-truncate" title={evento.cliente || undefined}>{evento.cliente || "—"}</span>
+                          </td>
+                          <td data-label="Fecha" className="tabular-nums whitespace-nowrap">{formatDate(evento.fecha)}</td>
+                          <td data-label="Ingresos" className="num">{montoReporte(evento.ingresos)}</td>
+                          <td data-label="Proveedores" className="num">{montoReporte(evento.pagosProveedores)}</td>
+                          <td data-label="Utileros" className="num">{montoReporte(evento.utileros)}</td>
+                          <td data-label="Caja chica" className="num">{montoReporte(evento.cajaChica)}</td>
                           <td data-label="Balance" className="num">
                             <div>
-                              <p className="font-semibold">{formatMoney(evento.balance)}</p>
+                              <p className="font-semibold">{montoReporte(evento.balance)}</p>
                               <Badge tono={evento.balance < 0 ? "danger" : evento.balance > 0 ? "success" : "neutral"}>{margenEvento.toFixed(1)}%</Badge>
                             </div>
                           </td>
@@ -612,6 +621,14 @@ function AnalisisFinanciero() {
                       );
                     })}
                   </tbody>
+                  <tfoot><tr>
+                    <th scope="row" colSpan={2}>Total ARS</th>
+                    <td data-label="Ingresos" className="num">{montoReporte(data.totales.ingresos)}</td>
+                    <td data-label="Proveedores" className="num">{montoReporte(data.totales.pagosProveedores)}</td>
+                    <td data-label="Utileros" className="num">{montoReporte(data.totales.utileros)}</td>
+                    <td data-label="Caja chica" className="num">{montoReporte(data.totales.cajaChica)}</td>
+                    <td data-label="Balance" className="num">{montoReporte(data.totales.balance)}</td>
+                  </tr></tfoot>
                 </table>
               ) : <EmptyState compact title="Sin movimientos en el período" />}
             </div>
