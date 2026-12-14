@@ -131,7 +131,8 @@ export function ResumenMovimientosEvento({ movimientos, soloTotales, tcEvento, f
                       </tr>
                     );
                   })}
-                  {MONEDAS_EVENTO.filter(moneda => grupo.filas.some(fila => fila.moneda === moneda)).map(moneda => (
+                  {/* Con un solo movimiento, el subtotal repetiría la fila. */}
+                  {MONEDAS_EVENTO.filter(moneda => grupo.filas.filter(fila => fila.moneda === moneda).length > 1).map(moneda => (
                     <tr key={moneda} className="table-group">
                       <th scope="row" colSpan={2}>Subtotal {moneda}</th>
                       <td className="num" data-label="Ingreso">{importe(grupo.subtotales[moneda].ingreso, moneda)}</td>

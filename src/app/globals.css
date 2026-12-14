@@ -620,8 +620,15 @@ nav[aria-label="Secciones del evento"] {
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .table-stack td[data-primary] .cell-truncate {
+  /* Apilada: el scroll es el de la página y el texto va completo (en táctil no hay title). */
+  .table-wrap.is-scroll:has(> .table-stack) {
+    max-height: none;
+  }
+  .table-stack .cell-truncate {
     max-width: 100%;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .table-stack tfoot td:empty,
   .table-stack tr.table-group td:empty {
